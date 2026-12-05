@@ -1,0 +1,45 @@
+artifact_path: mlflow-artifacts:/3/models/m-5cee309143ab41538a86c20ba22f6df5/artifacts
+flavors:
+  python_function:
+    env:
+      conda: conda.yaml
+      virtualenv: python_env.yaml
+    loader_module: mlflow.sklearn
+    model_path: model.skops
+    predict_fn: predict
+    python_version: 3.12.16
+  sklearn:
+    code: null
+    pickled_model: model.skops
+    serialization_format: skops
+    sklearn_version: 1.7.2
+    skops_trusted_types:
+    - numpy.dtype
+    - sklearn.ensemble._hist_gradient_boosting.predictor.TreePredictor
+    - src.features.AddDerived
+    - src.features.ClusterLabel
+    - src.features.DateFeatures
+    - src.features.log1p_nonneg
+is_signature_from_type_hint: false
+mlflow_version: 3.18.0
+model_id: m-5cee309143ab41538a86c20ba22f6df5
+model_size_bytes: 2486482
+model_uuid: m-5cee309143ab41538a86c20ba22f6df5
+prompts: null
+run_id: 1aa6630d8a294838b044722adf2d9d06
+saved_input_example_info:
+  artifact_path: input_example.json
+  pandas_orient: split
+  serving_input_path: serving_input_example.json
+  type: dataframe
+signature:
+  inputs: '[{"type": "string", "name": "fecha_evento", "required": true}, {"type":
+    "string", "name": "zonal", "required": true}, {"type": "string", "name": "provincia",
+    "required": true}, {"type": "string", "name": "tipo_de_evento", "required": true},
+    {"type": "double", "name": "distancia_afectacion_m", "required": false}, {"type":
+    "double", "name": "lon", "required": false}, {"type": "double", "name": "lat",
+    "required": false}]'
+  outputs: '[{"type": "tensor", "tensor-spec": {"dtype": "float64", "shape": [-1]}}]'
+  params: null
+type_hint_from_example: false
+utc_time_created: '2026-12-05 12:08:42.745648'

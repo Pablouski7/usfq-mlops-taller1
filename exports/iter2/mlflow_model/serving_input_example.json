@@ -1,0 +1,42 @@
+{
+  "dataframe_split": {
+    "columns": [
+      "fecha_evento",
+      "zonal",
+      "provincia",
+      "tipo_de_evento",
+      "distancia_afectacion_m",
+      "lon",
+      "lat"
+    ],
+    "data": [
+      [
+        "2015-06-03",
+        "7",
+        "LOJA",
+        "OTRO",
+        200.0,
+        -79.20477749618018,
+        -4.081599561959052
+      ],
+      [
+        "2016-04-16",
+        "4",
+        "MANAB\u00cd",
+        "COLAPSO DE ALCANTARILLA",
+        20.0,
+        -80.02852469,
+        0.0759859999999981
+      ],
+      [
+        "2016-04-16",
+        "4",
+        "MANAB\u00cd",
+        "SOCAVACI\u00d3N",
+        20.0,
+        -79.8807885,
+        0.2515209999999948
+      ]
+    ]
+  }
+}

@@ -92,8 +92,48 @@ Regenerar el CSV requiere el JSON privado (no incluido): `python -m src.prepare_
 
 ## 9. Estructura
 ```
-data/raw/        CSV saneado (+ hash arriba)       src/        código (prepare_data, data, features, pipeline, train, compare_select, infer, export, data_quality)
-tests/           pytest (6 pruebas)                scripts/    sync, ejecución en Pandora, export de tracking, capturas UI
+data/raw/        CSV saneado (+ hash arriba)       src/        código (prepare_data, data, features, pipeline, train, compare_select, infer, export, data_quality; iteración 2: cv, sweep_iter2, optimize, select_iter2)
+tests/           pytest (9 pruebas)                scripts/    sync, ejecución en Pandora, export de tracking, capturas UI
 reports/         comparación, selección, inferencia, calidad, figuras
 exports/         artefactos para FastAPI (semana 2)
 ```
+
+## 10. Iteración 2: alternativas y Optuna
+**Regla metodológica (no negociable).** El test ya se observó en la iteración 1. Por eso, en esta iteración toda búsqueda y selección usa **solo train+val (fechas <= 2026-06-30)**, nunca test. Con 20 positivos en val, optimizar contra un único val sobreajusta, así que se usa **validación cruzada temporal de ventana creciente** (`src/cv.py`: `TimeSeriesSplit(4)` sobre filas ordenadas por fecha, con fronteras corridas hasta un cambio de fecha para que train sea estrictamente anterior a cada fold; `tests/test_cv_iter2.py` lo verifica, incluido que el test nunca entra):
+
+| fold | train (filas) | validación | filas | positivos |
+|---|---|---|---|---|
+| 1 | 78 | 2025-01-16..2025-07-03 | 91 | 15 |
+| 2 | 169 | 2025-07-04..2025-08-20 | 65 | 10 |
+| 3 | 234 | 2025-08-21..2026-03-03 | 79 | 5 |
+| 4 | 313 | 2026-03-04..2026-06-09 | 77 | 17 |
+
+Objetivo: media de `average_precision` por fold (desviación estándar muestral entre folds). El baseline v1 (`rf-n200-d5-balanced`) se evalúa con exactamente la misma CV.
+
+**Criterio fijado antes de buscar** (`src/config.py`): gana el mayor CV-AP medio entre todo lo evaluado; solo es mejora real si `CV-AP(cand) - CV-AP(base) >= 1 x max(std_base, std_cand)`. Si no, se declara «sin mejora significativa», se conserva el más simple (v1) y el alias `candidate` no se mueve. Al final el candidato se reentrena en train+val y se evalúa **una vez** en test, etiquetado como «test ya observado en iteración 1: estimación optimista/no ciega»; no se ajusta nada después.
+
+**Qué se hizo** (experimento MLflow `taller1-optuna`, tag `iteration=2`):
+1. Barrido de 11 configuraciones (baseline incluido, `src/sweep_iter2.py`): LogisticRegression (L1/L2/elasticnet, con y sin `class_weight`), RandomForest, ExtraTrees, HistGradientBoosting, SVC (con probabilidad), kNN y RandomForest calibrado (`CalibratedClassifierCV`).
+2. Ablación de features (todas dentro del pipeline, sin fuga; `src/features.py`, `src/pipeline.py`): macro-categoría del tipo de evento, región (Costa/Sierra/Amazonía desde provincia), interacción macro x temporada lluviosa, bins de distancia, clúster espacial KMeans ajustado en cada fold, `TargetEncoder` (cross-fitting de sklearn). Se probó cada una por separado sobre RF, SVC y HGB.
+3. Estudio Optuna (`src/optimize.py`): `TPESampler(seed=42)`, 150 trials, espacio condicional sobre las 3 mejores familias del barrido (SVC, HGB, LogReg) + flags de features, sin pruner (cada trial dura segundos y los folds no son comparables entre sí). Storage SQLite en `/work/taller1/optuna/` del contenedor (fuera del repo; reanudable). Cada trial es un run hijo; el run padre incluye historial de optimización, importancia de hiperparámetros y mejor spec.
+4. `src/select_iter2.py`: aplica el criterio, reentrena en train+val, evalúa en test una vez y registra v2 (`optuna-candidate`).
+
+**Resultados** (CV-AP media ± std entre 4 folds; detalle en `reports/iter2_comparison.md|csv`, `reports/figures/`):
+
+| modelo | CV-AP | CV ROC-AUC | CV brier |
+|---|---|---|---|
+| baseline v1 `rf-n200-d5-balanced` | 0,303 ± 0,107 | 0,669 | 0,165 |
+| barrido: SVC rbf C=1 balanced | 0,422 ± 0,157 | 0,702 | 0,124 |
+| barrido: HGB (lr 0,05, depth 3) | 0,351 ± 0,059 | 0,687 | 0,171 |
+| barrido: LogReg L2 C=1 balanced | 0,347 ± 0,143 | 0,637 | 0,201 |
+| RF + clúster espacial | 0,396 ± 0,111 | 0,724 | 0,162 |
+| Optuna mejor SVC (trial 36) | 0,521 ± 0,115 | 0,794 | 0,113 |
+| Optuna mejor HGB (trial 145) | **0,535 ± 0,267** | 0,769 | 0,135 |
+
+**Decisión del criterio:** el mejor CV-AP es el trial 145 (HGB con macro, interacción, bins, clúster y target encoding): ganancia 0,232 frente al baseline, umbral 1 x max(0,107; 0,267) = 0,267, mejora en 3 de 4 folds. **No cumple el umbral: «sin mejora significativa»**; `candidate` se queda en v1 y el modelo queda como v2 con alias `optuna-candidate` (v1 con alias `iter1`).
+
+**Test (ya observado en la iteración 1; estimación optimista/no ciega, una sola evaluación del v2):** AP 0,241 (prevalencia 0,278), ROC-AUC 0,404, brier 0,274. Igual que v1 (AP 0,249; ROC-AUC 0,432), no supera al azar.
+
+**Lectura honesta.** (a) El CV-AP de Optuna (0,53) es optimista: es el máximo de 150 trials sobre 4 folds con 5 a 17 positivos cada uno (el fold 3 tiene solo 5), es decir, hay sesgo de selección sobre la propia CV. (b) El test no confirma ninguna mejora; el desfase CV-test (0,53 frente a 0,24) es lo esperable cuando se sobreajusta la búsqueda y además cambia la prevalencia (15 % en train, 28 % en test). (c) Observación posterior, no usada para decidir: el mejor SVC (trial 36, 0,521 ± 0,115) está dentro del ruido del HGB (0,535) y sí superaría el umbral con su propia std; el criterio fijado de antemano elige por media máxima, y no se cambió. (d) Las features (clúster espacial, target encoding) mejoraron la CV en ablaciones sueltas, pero con estos tamaños no se pueden separar de variación aleatoria.
+
+**Reproducir la iteración 2** (Pandora): `pip install --user optuna==5.1.0` en el contenedor `lab` (única modificación, igual que pytest; no persiste en la imagen), luego `scripts/run_pandora.sh src.sweep_iter2`, `scripts/run_pandora.sh src.optimize --families svc,hgb,logreg --n-trials 150`, `scripts/run_pandora.sh src.select_iter2`, `scripts/run_pandora.sh src.infer --alias optuna-candidate`, `scripts/run_pandora.sh src.export --alias optuna-candidate` (escribe en `exports/iter2/`; `exports/` de v1 no cambia porque `candidate` no cambió) y `scripts/run_pandora.sh pytest` (9 pruebas). `src/infer.py` y `src/export.py` aceptan `--alias` (`candidate` por defecto, `optuna-candidate`, `iter1`).

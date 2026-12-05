@@ -1,0 +1,63 @@
+{
+  "model_uri": "models:/mit-circulacion-restringida@optuna-candidate",
+  "registered_model": "mit-circulacion-restringida",
+  "model_version": "2",
+  "run_id": "1aa6630d8a294838b044722adf2d9d06",
+  "run_name": "final-trial-145-hgb",
+  "dataset_hash": "a5739cdb39f44dad2de9035e45b9af8a4120bfcef489331e3514c990680b7984",
+  "seed": 42,
+  "exported_at_utc": "2026-12-05T12:14:43+00:00",
+  "params": {
+    "clf__learning_rate": "0.1016175716203882",
+    "clf__max_depth": "2",
+    "clf__max_iter": "300",
+    "clf__min_samples_leaf": "5",
+    "clf__l2_regularization": "3.09127284200985",
+    "clf__class_weight": "None"
+  },
+  "val_metrics": {},
+  "alias": "optuna-candidate",
+  "cv_metrics": {
+    "cv_ap_mean": 0.5348357975742789,
+    "cv_ap_std": 0.2671363911298449,
+    "cv_roc_auc_mean": 0.7690531253882646,
+    "cv_brier_mean": 0.1352317596775973,
+    "cv_time_s": 0.811944514978677,
+    "cv_ap_fold1": 0.1697263376142717,
+    "cv_ap_fold2": 0.6213359788359789,
+    "cv_ap_fold3": 0.8054545454545454,
+    "cv_ap_fold4": 0.5428263283923195,
+    "cv_gain_vs_baseline": 0.2319851770831473,
+    "cv_gain_threshold": 0.2671363911298449
+  },
+  "test_metrics": {
+    "test_average_precision_observed": 0.24081316250727142,
+    "test_roc_auc_observed": 0.40370370370370373,
+    "test_f1_observed": 0.06060606060606061,
+    "test_recall_observed": 0.037037037037037035,
+    "test_precision_observed": 0.16666666666666666,
+    "test_brier_observed": 0.27445731282577307,
+    "test_prevalence_observed": 0.27835051546391754
+  },
+  "schema": {
+    "fecha_evento": "object",
+    "zonal": "object",
+    "provincia": "object",
+    "tipo_de_evento": "object",
+    "distancia_afectacion_m": "float64",
+    "lon": "float64",
+    "lat": "float64"
+  },
+  "libraries": {
+    "python": "3.12.16",
+    "mlflow": "3.18.0",
+    "scikit-learn": "1.7.2",
+    "pandas": "2.3.3",
+    "numpy": "2.4.4",
+    "scipy": "1.18.1",
+    "matplotlib": "3.10.8",
+    "joblib": "1.6.0"
+  },
+  "serialization": "skops (MLflow) + joblib",
+  "note": "Cargar solo artefactos propios; requiere el modulo features.py (DateFeatures, log1p_nonneg)."
+}

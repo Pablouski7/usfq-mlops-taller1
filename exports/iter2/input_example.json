@@ -1,0 +1,20 @@
+[
+  {
+    "fecha_evento": "2015-06-03",
+    "zonal": "7",
+    "provincia": "LOJA",
+    "tipo_de_evento": "OTRO",
+    "distancia_afectacion_m": 200.0,
+    "lon": -79.20477749618018,
+    "lat": -4.081599561959052
+  },
+  {
+    "fecha_evento": "2016-04-16",
+    "zonal": "4",
+    "provincia": "MANABÍ",
+    "tipo_de_evento": "COLAPSO DE ALCANTARILLA",
+    "distancia_afectacion_m": 20.0,
+    "lon": -80.02852469,
+    "lat": 0.0759859999999981
+  }
+]
