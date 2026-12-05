@@ -1,0 +1,69 @@
+{
+  "sha256": "a5739cdb39f44dad2de9035e45b9af8a4120bfcef489331e3514c990680b7984",
+  "filas": 487,
+  "columnas": [
+    "objectid",
+    "fecha_evento",
+    "zonal",
+    "provincia",
+    "tipo_de_evento",
+    "distancia_afectacion_m",
+    "lon",
+    "lat",
+    "tramo",
+    "restringida"
+  ],
+  "dtypes": {
+    "objectid": "int64",
+    "fecha_evento": "object",
+    "zonal": "object",
+    "provincia": "object",
+    "tipo_de_evento": "object",
+    "distancia_afectacion_m": "float64",
+    "lon": "float64",
+    "lat": "float64",
+    "tramo": "object",
+    "restringida": "int64"
+  },
+  "faltantes": {
+    "distancia_afectacion_m": 52,
+    "lon": 16,
+    "lat": 16,
+    "tramo": 8
+  },
+  "duplicados_exactos_en_csv": 0,
+  "duplicados_misma_fecha_provincia_tipo_tramo": 24,
+  "criterio_duplicados": "sin ID de siniestro; exacto = todas las columnas salvo objectid (eliminados en prepare_data); probable = misma fecha, provincia, tipo y tramo (solo se reporta, no se elimina)",
+  "objetivo_global": {
+    "positivos": 88,
+    "prevalencia": 0.1807
+  },
+  "particiones": {
+    "train": {
+      "filas": 273,
+      "positivos": 41,
+      "prevalencia": 0.1502,
+      "fecha_min": "2015-06-03",
+      "fecha_max": "2025-10-29"
+    },
+    "val": {
+      "filas": 117,
+      "positivos": 20,
+      "prevalencia": 0.1709,
+      "fecha_min": "2026-01-26",
+      "fecha_max": "2026-06-09"
+    },
+    "test": {
+      "filas": 97,
+      "positivos": 27,
+      "prevalencia": 0.2784,
+      "fecha_min": "2026-07-03",
+      "fecha_max": "2026-12-03"
+    }
+  },
+  "tramos_de_val_o_test_que_tambien_estan_en_train": {
+    "val": 0,
+    "test": 1
+  },
+  "fechas_atipicas_antes_2020": 33
+}

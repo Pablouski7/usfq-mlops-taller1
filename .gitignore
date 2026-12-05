@@ -1,0 +1,9 @@
+snapshot_privado/
+mlruns/
+mlflow.db
+*.db
+.venv/
+__pycache__/
+.pytest_cache/
+*.pyc
+entrega/
