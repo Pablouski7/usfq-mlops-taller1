@@ -1,0 +1,16 @@
+{
+  "candidate": "rf-n200-d5-balanced",
+  "run_id": "1ac39fcfc8d94025adcc49340c64987a",
+  "eval_run_id": "a6d54a694ec14596ab840f89afbc893c",
+  "model_version": "1",
+  "test_metrics": {
+    "test_average_precision": 0.24882956043469567,
+    "test_roc_auc": 0.43227513227513226,
+    "test_f1": 0.14634146341463414,
+    "test_recall": 0.1111111111111111,
+    "test_precision": 0.21428571428571427,
+    "test_brier": 0.23839990271776837,
+    "test_prevalence": 0.27835051546391754
+  },
+  "val_average_precision": 0.3967309528788605
+}

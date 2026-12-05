@@ -1,0 +1,70 @@
+{
+  "model_uri": "models:/mit-circulacion-restringida@candidate",
+  "resultados": [
+    {
+      "entrada": {
+        "fecha_evento": "2026-12-10",
+        "zonal": "7",
+        "provincia": "LOJA",
+        "tipo_de_evento": "DERRUMBE",
+        "distancia_afectacion_m": 120.0,
+        "lon": -79.2,
+        "lat": -4.0
+      },
+      "prob_restringida": 0.3662,
+      "prediccion_umbral_0.5": 0
+    },
+    {
+      "entrada": {
+        "fecha_evento": "2027-02-18",
+        "zonal": "4",
+        "provincia": "MANABÍ",
+        "tipo_de_evento": "COLAPSO DE PUENTE",
+        "distancia_afectacion_m": 35.0,
+        "lon": -80.45,
+        "lat": -0.95
+      },
+      "prob_restringida": 0.3983,
+      "prediccion_umbral_0.5": 0
+    },
+    {
+      "entrada": {
+        "fecha_evento": "2027-03-05",
+        "zonal": "6",
+        "provincia": "MORONA SANTIAGO",
+        "tipo_de_evento": "SOCAVACIÓN",
+        "distancia_afectacion_m": null,
+        "lon": -78.12,
+        "lat": -2.31
+      },
+      "prob_restringida": 0.5837,
+      "prediccion_umbral_0.5": 1
+    },
+    {
+      "entrada": {
+        "fecha_evento": "2027-07-21",
+        "zonal": "3",
+        "provincia": "PASTAZA",
+        "tipo_de_evento": "TIPO NUEVO NO VISTO",
+        "distancia_afectacion_m": 15.0,
+        "lon": null,
+        "lat": null
+      },
+      "prob_restringida": 0.1545,
+      "prediccion_umbral_0.5": 0
+    },
+    {
+      "entrada": {
+        "fecha_evento": "2027-01-12",
+        "zonal": "2",
+        "provincia": "NAPO",
+        "tipo_de_evento": "ALUVIÓN",
+        "distancia_afectacion_m": 600.0,
+        "lon": -77.94,
+        "lat": -0.45
+      },
+      "prob_restringida": 0.2046,
+      "prediccion_umbral_0.5": 0
+    }
+  ]
+}

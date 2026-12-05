@@ -1,0 +1,114 @@
+{
+  "input_columns": [
+    "fecha_evento",
+    "zonal",
+    "provincia",
+    "tipo_de_evento",
+    "distancia_afectacion_m",
+    "lon",
+    "lat"
+  ],
+  "columns": {
+    "fecha_evento": {
+      "dtype": "str",
+      "formato": "YYYY-MM-DD",
+      "nullable": false
+    },
+    "zonal": {
+      "dtype": "str",
+      "nullable": false,
+      "dominio_visto_en_train": [
+        "1",
+        "2",
+        "3",
+        "4",
+        "5",
+        "6",
+        "7"
+      ],
+      "nota": "categorias nuevas se agrupan como infrecuentes (handle_unknown)"
+    },
+    "provincia": {
+      "dtype": "str",
+      "nullable": false,
+      "dominio_visto_en_train": [
+        "AZUAY",
+        "BOLÍVAR",
+        "CARCHI",
+        "CAÑAR",
+        "CHIMBORAZO",
+        "COTOPAXI",
+        "EL ORO",
+        "IMBABURA",
+        "LOJA",
+        "MANABÍ",
+        "MORONA SANTIAGO",
+        "NAPO",
+        "ORELLANA",
+        "PASTAZA",
+        "PICHINCHA",
+        "SANTO DOMINGO DE LOS TSÁCHILAS",
+        "SUCUMBÍOS",
+        "TUNGURAHUA",
+        "ZAMORA CHINCHIPE"
+      ],
+      "nota": "categorias nuevas se agrupan como infrecuentes (handle_unknown)"
+    },
+    "tipo_de_evento": {
+      "dtype": "str",
+      "nullable": false,
+      "dominio_visto_en_train": [
+        "ALUVIÓN",
+        "ASENTAMIENTO",
+        "ASOLVAMIENTO DE ALCANTARILLA",
+        "CAÍDA DE ROCAS",
+        "CAÍDA DE SUELO",
+        "CAÍDA DE ÁRBOLES",
+        "COLAPSO DE ALCANTARILLA",
+        "COLAPSO DE MURO",
+        "COLAPSO DE PUENTE",
+        "DAÑOS EN PUENTE",
+        "DERRUMBE",
+        "DESLAVE",
+        "DESLIZAMIENTO ROTACIONAL",
+        "DESLIZAMIENTO TRASLACIONAL",
+        "FALLA DE TALUD",
+        "FLUJO DE DETRITOS",
+        "FLUJO DE LODO",
+        "FLUJO DE TIERRA",
+        "INUNDACIÓN",
+        "MARCHAS O MANIFESTACIONES",
+        "OTRO",
+        "PERDIDA TOTAL DE LA MESA DE LA",
+        "PÉRDIDA PARCIAL DE LA MESA DE L",
+        "ROTURA DE LA CAPA DE RODADURA",
+        "SOCAVACIÓN"
+      ],
+      "nota": "categorias nuevas se agrupan como infrecuentes (handle_unknown)"
+    },
+    "distancia_afectacion_m": {
+      "dtype": "float64",
+      "nullable": true,
+      "min_train": 1.0,
+      "max_train": 10000.0,
+      "nota": "nulos se imputan con la mediana de train"
+    },
+    "lon": {
+      "dtype": "float64",
+      "nullable": true,
+      "min_train": -80.71647279,
+      "max_train": -76.98018886995536,
+      "nota": "nulos se imputan con la mediana de train"
+    },
+    "lat": {
+      "dtype": "float64",
+      "nullable": true,
+      "min_train": -89.99998184904103,
+      "max_train": 0.7745894746505184,
+      "nota": "nulos se imputan con la mediana de train"
+    }
+  },
+  "output": {
+    "prob_restringida": "float64 en [0,1]"
+  }
+}

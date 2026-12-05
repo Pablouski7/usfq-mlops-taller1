@@ -1,0 +1,55 @@
+{
+  "model_uri": "models:/mit-circulacion-restringida@candidate",
+  "registered_model": "mit-circulacion-restringida",
+  "model_version": "1",
+  "run_id": "1ac39fcfc8d94025adcc49340c64987a",
+  "run_name": "rf-n200-d5-balanced",
+  "dataset_hash": "a5739cdb39f44dad2de9035e45b9af8a4120bfcef489331e3514c990680b7984",
+  "seed": 42,
+  "exported_at_utc": "2026-12-05T11:40:13+00:00",
+  "params": {
+    "clf__n_estimators": "200",
+    "clf__max_depth": "5",
+    "clf__min_samples_leaf": "3",
+    "clf__class_weight": "balanced_subsample"
+  },
+  "val_metrics": {
+    "val_average_precision": 0.3967309528788605,
+    "val_roc_auc": 0.6904639175257732,
+    "val_f1": 0.3466666666666667,
+    "val_recall": 0.65,
+    "val_precision": 0.23636363636363636,
+    "val_brier": 0.22079493663878252,
+    "val_prevalence": 0.17094017094017094
+  },
+  "test_metrics": {
+    "test_average_precision": 0.24882956043469567,
+    "test_roc_auc": 0.43227513227513226,
+    "test_f1": 0.14634146341463414,
+    "test_recall": 0.1111111111111111,
+    "test_precision": 0.21428571428571427,
+    "test_brier": 0.23839990271776837,
+    "test_prevalence": 0.27835051546391754
+  },
+  "schema": {
+    "fecha_evento": "object",
+    "zonal": "object",
+    "provincia": "object",
+    "tipo_de_evento": "object",
+    "distancia_afectacion_m": "float64",
+    "lon": "float64",
+    "lat": "float64"
+  },
+  "libraries": {
+    "python": "3.12.16",
+    "mlflow": "3.18.0",
+    "scikit-learn": "1.7.2",
+    "pandas": "2.3.3",
+    "numpy": "2.4.4",
+    "scipy": "1.18.1",
+    "matplotlib": "3.10.8",
+    "joblib": "1.6.0"
+  },
+  "serialization": "skops (MLflow) + joblib",
+  "note": "Cargar solo artefactos propios; requiere el modulo features.py (DateFeatures, log1p_nonneg)."
+}
