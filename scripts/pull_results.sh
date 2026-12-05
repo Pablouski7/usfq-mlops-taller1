@@ -4,5 +4,5 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 W=pandora-vpn:Projects/usfq-mlops/workspace/taller1
 mkdir -p reports exports
-rsync -a --exclude figures $W/reports/ reports/
+rsync -a $W/reports/ reports/
 rsync -a $W/exports/ exports/

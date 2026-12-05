@@ -1,4 +1,5 @@
 """Carga el modelo desde el Model Registry (sin reentrenar) y predice registros nuevos."""
+import argparse
 import json
 
 import mlflow
@@ -6,7 +7,8 @@ import pandas as pd
 
 from src.config import INPUT_COLUMNS, REGISTERED_MODEL, REPORTS
 
-URI = f"models:/{REGISTERED_MODEL}@candidate"
+DEFAULT_ALIAS = "candidate"  # iteracion 1; usar --alias para otro
+URI = f"models:/{REGISTERED_MODEL}@{DEFAULT_ALIAS}"
 
 NEW = [  # registros ficticios pero plausibles
     {"fecha_evento": "2026-12-10", "zonal": "7", "provincia": "LOJA", "tipo_de_evento": "DERRUMBE",
@@ -23,6 +25,10 @@ NEW = [  # registros ficticios pero plausibles
 
 
 def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--alias", default=DEFAULT_ALIAS, help="alias del registro: candidate | optuna-candidate | iter1")
+    alias = ap.parse_args().alias
+    URI = f"models:/{REGISTERED_MODEL}@{alias}"
     df = pd.DataFrame(NEW)[INPUT_COLUMNS]
     df["distancia_afectacion_m"] = df["distancia_afectacion_m"].astype(float)
     model = mlflow.sklearn.load_model(URI)
@@ -33,7 +39,8 @@ def main():
     for rec, p, y in zip(NEW, proba, pyfunc_pred):
         out.append({"entrada": rec, "prob_restringida": round(float(p), 4), "prediccion_umbral_0.5": int(y)})
     REPORTS.mkdir(exist_ok=True)
-    (REPORTS / "inference_example.json").write_text(
+    fname = "inference_example.json" if alias == DEFAULT_ALIAS else f"inference_example_{alias}.json"
+    (REPORTS / fname).write_text(
         json.dumps({"model_uri": URI, "resultados": out}, indent=2, ensure_ascii=False), encoding="utf-8")
     for o in out:
         print(o["entrada"]["provincia"], o["entrada"]["tipo_de_evento"], o["prob_restringida"], o["prediccion_umbral_0.5"])
