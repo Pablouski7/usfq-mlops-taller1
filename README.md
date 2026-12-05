@@ -1,0 +1,99 @@
+# Taller 1 MLOps (USFQ MMIA 6024): pipeline reproducible con MLflow
+
+Clasificación binaria sobre los **Eventos Adversos de la Red Vial Estatal del Ecuador** (Ministerio de Infraestructura y Transporte, MIT): dado un evento (zonal, provincia, tipo, distancia afectada, coordenadas, fecha), estimar si el registro indica **circulación restringida** (`HABILITADA UN CARRIL` o `CERRADA`) frente a `CIRCULACIÓN NORMAL`.
+
+**Uso previsto y límites.** Es un ejercicio de MLOps (tracking, comparación, registro, exportación). Estima el estado de circulación *registrado*; no pronostica cierres de vías ni es una herramienta operativa. Los resultados en test son pobres (ver abajo) y no deben usarse para decisiones reales.
+
+## 1. Fuente, autorización y limitaciones
+- Capa ArcGIS «Eventos Adversos»: https://services6.arcgis.com/7VeuPjsMUY1CwfEq/arcgis/rest/services/Eventos_Adversos/FeatureServer/0 (ítem `ee838fd5d8fc4e17a8152b3f1c8bd079`, organización «Ministerio de Infraestructura y Transporte», acceso público).
+- **Licencia: la capa no declara licencia explícita** (`licenseInfo` vacío). El uso se ampara en la **LOTAIP 2023** (Registro Oficial 2S 245, 7-feb-2023), art. 7: el derecho de acceso «comprende el derecho a buscar, acceder, solicitar, investigar, difundir, recibir, copiar, analizar, reprocesar, reutilizar y redistribuir información»; art. 4 num. 1 define datos abiertos y art. 4 num. 5 excluye la información confidencial (datos personales). Esto es una interpretación del estudiante, no una licencia: por eso solo se redistribuye una versión **sin datos personales**.
+- Snapshot congelado el 2026-12-05 (488 features; 483 el 9-nov). La capa está viva y admite edición pública (capabilities Create/Update), lo que limita su integridad. Hay fechas antiguas atípicas (33 filas anteriores a 2020) y las etiquetas recientes pueden cambiar (un cierre de noviembre puede reabrirse: censura).
+- El JSON crudo contiene datos personales (nombre de quien registra, usuarios) y **no está en el repo**. Solo se versiona el CSV saneado.
+
+## 2. Datos preparados (`src/prepare_data.py`)
+`data/raw/mit_eventos_adversos_20261205.csv`: 487 filas (488 crudas menos 1 duplicado exacto), **SHA-256 `a5739cdb39f44dad2de9035e45b9af8a4120bfcef489331e3514c990680b7984`** (también registrado como parámetro `data_sha256` en cada run).
+
+| columna | tipo | rol |
+|---|---|---|
+| `objectid` | int | identificador interno; no es feature |
+| `fecha_evento` | texto ISO (fecha local Ecuador) | feature (se derivan mes, día de semana, temporada lluviosa) y base de la partición |
+| `zonal`, `provincia`, `tipo_de_evento` | texto | features categóricas (`other` se unifica con `OTRO`; sin texto libre) |
+| `distancia_afectacion_m`, `lon`, `lat` | float | features numéricas |
+| `tramo` | texto | **no es feature** (alta cardinalidad); solo para analizar solapes entre particiones |
+| `restringida` | 0/1 | objetivo: `circulación != CIRCULACIÓN NORMAL` |
+
+Calidad (`reports/data_quality.json`, generado por `python -m src.data_quality`): faltantes `distancia_afectacion_m` 52, `lon`/`lat` 16, `tramo` 8. Sin ID real de siniestro, el criterio de duplicado es: *exacto* = todas las columnas salvo `objectid` (1 eliminado); *probable* = misma fecha, provincia, tipo y tramo (24 filas involucradas; solo se reporta, no se elimina, y al compartir fecha quedan en la misma partición). Objetivo: 88 positivos de 487 (18,1 %).
+
+**Eliminado por datos personales:** `nombre_de_la_persona_que_realiz`, `Creator`, `Editor`, `Creator_1`, `Editor_1`, `globalid` y los textos libres `observaciones`, `situaci_n_del_evento_other`, `recurso_humano_*`, `los_recursos_humanos_asignados`, `equipos_de_maquinaria_pesada_ut`, `la_maquinaria_pesada_empleada_d`, `en_caso_de_requerirse_indique_l`.
+
+## 3. Partición y prevención de fuga
+Partición **temporal** por fecha del evento (el uso real es predecir eventos futuros; una partición aleatoria mezclaría pasado y futuro y sobrestimaría el desempeño):
+
+| partición | rango | filas | positivos | prevalencia |
+|---|---|---|---|---|
+| train | <= 2025-12-31 | 273 | 41 | 15,0 % |
+| val | 2026-01-01..2026-06-30 | 117 | 20 | 17,1 % |
+| test | >= 2026-07-01 | 97 | 27 | 27,8 % |
+
+Medidas contra fuga:
+- **Excluidas por fuga** (se conocen *después* o *como consecuencia* del estado de circulación): `situaci_n_del_evento` (acciones ejecutadas/por ejecutar), recursos humanos y maquinaria desplegados, `observaciones` (texto posterior al evento), `CreationDate*`/`EditDate*` (fechas de captura/edición del registro, no del evento).
+- Imputación (mediana), codificación one-hot (con `handle_unknown`, categorías con menos de 5 casos agrupadas), escalado y features de fecha están dentro de un `sklearn.Pipeline` + `ColumnTransformer` que se **ajusta solo con train**. `tests/test_pipeline.py` lo verifica.
+- Val sirve para elegir; **test se evalúa una sola vez** (`src/compare_select.py` se niega a repetirlo sin `--force`). `src/train.py` nunca carga test.
+- Solape de tramos: 0 filas de val y 1 de test comparten tramo con train.
+
+## 4. Modelado y MLflow
+- Experimento `taller1-mit-eventos-adversos`; 7 runs de validación (3 LogisticRegression, 3 RandomForest, 1 HistGradientBoosting), semilla global 42.
+- **Métrica principal: `average_precision` (área bajo la curva precisión-recall) en validación**, porque el objetivo está desbalanceado (15-28 % de positivos) y ROC-AUC y accuracy lo ocultan. Se registran además roc_auc, f1, recall, precision, brier (f1/recall/precision con umbral 0,5) y la prevalencia (AP de un clasificador al azar).
+- Cada run registra: parámetros (hiperparámetros `clf__*`, `seed`, `data_sha256`, tamaños y positivos por partición, versiones), métricas de val, `fit_time_s` y `predict_time_s`, tags (dataset, autor, curso, split, `stage`, familia), artefactos (matriz de confusión, curva PR, `classification_report` JSON) y el modelo (`mlflow.sklearn.log_model`, **serialización skops** como en el laboratorio del docente, con `signature` e `input_example`). skops exige declarar como confiables los tipos propios (`src.features.*`, `numpy.dtype`); se calculan con `skops.io.get_untrusted_types` y se guardan en el parámetro `skops_trusted_types`.
+- Los runs actuales en el MLflow de Pandora están en `reports/runs_comparison.csv|md` (mismo contenido en `exports/experiment_comparison.csv`).
+
+### Acceso a MLflow
+- UI y API: servicio `mlflow` del stack `~/Projects/usfq-mlops` en Pandora (puerto 15000 solo en `127.0.0.1`). Desde el laptop: `ssh -NT -L 127.0.0.1:15000:127.0.0.1:15000 pandora-vpn` y abrir http://127.0.0.1:15000. Dentro del contenedor `lab`: `MLFLOW_TRACKING_URI=http://mlflow:5000`.
+- Capturas de la UI: `reports/figures/mlflow_ui_runs_list.png`, `mlflow_ui_compare_runs.png`, `mlflow_ui_registered_model.png` (`scripts/capture_ui.py`).
+- **Copia portátil del tracking** (BD + artefactos): `scripts/export_tracking.sh` genera `taller1_tracking_YYYYMMDD.tar.gz` (BD con `sqlite3 .backup` + artefactos del experimento) fuera del repo; se adjunta como asset de release. Contiene también un experimento ajeno de la infraestructura (solo su metadato en la BD). Restaurar:
+  ```bash
+  tar xzf taller1_tracking_YYYYMMDD.tar.gz && cd tracking
+  mlflow server --backend-store-uri sqlite:///mlflow.db --artifacts-destination ./artifacts --port 5000
+  ```
+  Verificado: tras restaurar, `models:/mit-circulacion-restringida@candidate` carga y `search_runs` devuelve los 8 runs.
+
+## 5. Comparación, selección y evaluación en test (`src/compare_select.py`)
+Se compara por API con `mlflow.search_runs` (no a mano). **Criterio explícito:** (1) máximo `val_average_precision`; (2) se consideran empatados los runs a menos de 0,01 de ese máximo (con 20 positivos en val, menos que eso es ruido); (3) dentro de esa banda, el de menor complejidad (logreg < hgb < rf) y luego el de menor `fit_time_s` (costo). Resultado: **`rf-n200-d5-balanced`** (AP val 0,397; ROC-AUC 0,690; recall 0,65; fit 0,56 s), sin empates en la banda.
+
+Evaluación única en test (run `evaluacion-test-rf-n200-d5-balanced`): AP 0,249 (prevalencia de test 0,278, es decir **no mejora al azar**), ROC-AUC 0,432, f1 0,146, recall 0,111, precision 0,214, brier 0,238. Lectura honesta: con 273 filas de entrenamiento, 41 positivos y un cambio de prevalencia (15 % en train, 28 % en test), el modelo no generaliza; el ejercicio demuestra el proceso reproducible, no un modelo útil. No se reentrena con train+val ni se ajusta nada tras ver test.
+
+El candidato se registra como `mit-circulacion-restringida` versión 1 con alias `candidate`.
+
+## 6. Recuperación e inferencia (`src/infer.py`)
+Carga `models:/mit-circulacion-restringida@candidate` (sin reentrenar), predice 5 registros ficticios plausibles (incluye un tipo de evento no visto y coordenadas faltantes) y guarda `reports/inference_example.json`. Se comprueba también por la interfaz genérica `pyfunc`.
+
+## 7. Exportación para FastAPI (`src/export.py`, carpeta `exports/`)
+`model.joblib` (pipeline completo), `mlflow_model/` (modelo MLflow descargado del registro), `schema.json` (columnas, tipos, dominios vistos en train), `model_metadata.json` y `metadata.json` (run_id, versión, hash, métricas, fecha, versiones), `input_example.json`, `experiment_comparison.csv` y `features.py` (el pipeline lo necesita para deserializar: `DateFeatures`, `log1p_nonneg`). Cargar solo artefactos propios (joblib y skops con tipos confiables ejecutan/instancian código al deserializar).
+
+## 8. Reproducir
+**Pandora (lo ejecutado):**
+```bash
+scripts/sync_pandora.sh                 # rsync a ~/Projects/usfq-mlops/workspace/taller1 (sin .git ni nada privado)
+scripts/run_pandora.sh src.train        # 7 runs
+scripts/run_pandora.sh src.compare_select
+scripts/run_pandora.sh src.infer
+scripts/run_pandora.sh src.export
+scripts/run_pandora.sh pytest           # requiere pytest (pip install --user pytest en el contenedor)
+scripts/pull_results.sh                 # trae reports/ y exports/
+scripts/export_tracking.sh              # tar.gz de tracking fuera del repo
+```
+**Local (venv):**
+```bash
+uv venv --python 3.12 .venv && uv pip install --python .venv/bin/python -r requirements-dev.txt
+export PYTHONPATH=. MLFLOW_TRACKING_URI=sqlite:///mlflow.db
+python -m src.train && python -m src.compare_select && python -m src.infer && python -m src.export && pytest -q
+```
+Regenerar el CSV requiere el JSON privado (no incluido): `python -m src.prepare_data --raw <ruta_privada>.json`; el hash resultante debe coincidir con el de la sección 2. Entorno: Python 3.12.16, `requirements.txt` fija las versiones del contenedor `lab`.
+
+## 9. Estructura
+```
+data/raw/        CSV saneado (+ hash arriba)       src/        código (prepare_data, data, features, pipeline, train, compare_select, infer, export, data_quality)
+tests/           pytest (6 pruebas)                scripts/    sync, ejecución en Pandora, export de tracking, capturas UI
+reports/         comparación, selección, inferencia, calidad, figuras, REPORTE.md
+exports/         artefactos para FastAPI (semana 2)
+```
