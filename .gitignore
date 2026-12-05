@@ -3,8 +3,10 @@ mlruns/
 mlflow.db
 *.db
 .venv/
+optuna/
 __pycache__/
 .pytest_cache/
 *.pyc
 entrega/
 reports/REPORTE.md
+optuna/

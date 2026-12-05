@@ -24,3 +24,10 @@ def temporal_split(df: pd.DataFrame) -> dict:
 
 def xy(part: pd.DataFrame):
     return part[INPUT_COLUMNS].copy(), part[TARGET].astype(int).to_numpy()
+
+
+def load_trainval() -> pd.DataFrame:
+    """Train+val (fecha <= VAL_END) ordenado por fecha. El test jamas se incluye (iteracion 2)."""
+    df = load_data()
+    df = df[df[DATE_COL] <= VAL_END].sort_values(DATE_COL, kind="mergesort").reset_index(drop=True)
+    return df

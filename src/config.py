@@ -35,3 +35,29 @@ FORBIDDEN_COLUMNS = [
     "Creator", "Editor", "Creator_1", "Editor_1", "globalid",
     "CreationDate", "CreationDate_1", "EditDate", "EditDate_1",
 ]
+
+
+# ---------------------------------------------------------------------------------------------
+# Iteracion 2: alternativas de modelo + Optuna.
+# REGLA METODOLOGICA: el test ya se observo en la iteracion 1. Toda busqueda y seleccion usa SOLO
+# train+val (fecha <= VAL_END) mediante CV temporal de ventana creciente. El test se usa una vez,
+# al final, solo como estimacion optimista/no ciega del candidato ya elegido.
+# ---------------------------------------------------------------------------------------------
+import os
+
+EXPERIMENT_ITER2 = "taller1-optuna"
+ITERATION = "2"
+ALIAS_ITER1, ALIAS_ITER2, ALIAS_CANDIDATE = "iter1", "optuna-candidate", "candidate"
+CV_N_SPLITS = 4            # TimeSeriesSplit sobre filas ordenadas por fecha (ventana creciente)
+STUDY_NAME = "taller1-optuna-svc-hgb-logreg"
+OPTUNA_DIR = Path(os.environ.get("OPTUNA_DIR", "/work/taller1/optuna"))
+N_TRIALS, TIMEOUT_S = 150, 1500
+BASELINE_NAME = "rf-n200-d5-balanced"      # candidato v1, evaluado con la misma CV
+
+# CRITERIO DE SELECCION (fijado ANTES de buscar):
+#  1. Metrica: media de average_precision en los folds de CV temporal (solo train+val).
+#  2. Un candidato mejora al baseline solo si CV-AP(candidato) - CV-AP(baseline) >= SELECTION_STD_K
+#     * max(std_folds(baseline), std_folds(candidato))  (std muestral, ddof=1).
+#  3. Si no se cumple: «sin mejora significativa» y se conserva el mas simple (el baseline v1);
+#     el alias `candidate` NO se mueve.
+SELECTION_STD_K = 1.0
