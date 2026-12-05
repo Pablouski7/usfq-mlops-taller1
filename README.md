@@ -94,6 +94,6 @@ Regenerar el CSV requiere el JSON privado (no incluido): `python -m src.prepare_
 ```
 data/raw/        CSV saneado (+ hash arriba)       src/        código (prepare_data, data, features, pipeline, train, compare_select, infer, export, data_quality)
 tests/           pytest (6 pruebas)                scripts/    sync, ejecución en Pandora, export de tracking, capturas UI
-reports/         comparación, selección, inferencia, calidad, figuras, REPORTE.md
+reports/         comparación, selección, inferencia, calidad, figuras
 exports/         artefactos para FastAPI (semana 2)
 ```
