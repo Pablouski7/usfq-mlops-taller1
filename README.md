@@ -92,7 +92,7 @@ Regenerar el CSV requiere el JSON privado (no incluido): `python -m src.prepare_
 
 ## 9. Estructura
 ```
-data/raw/        CSV saneado (+ hash arriba)       src/        código (prepare_data, data, features, pipeline, train, compare_select, infer, export, data_quality; iteración 2: cv, sweep_iter2, optimize, select_iter2)
+data/raw/        CSV saneado (+ hash arriba)       src/        código (prepare_data, data, features, pipeline, train, compare_select, infer, export, data_quality; iteración 2: cv, sweep_iter2, optimize, select_iter2; EDA: eda, eda_text)
 tests/           pytest (9 pruebas)                scripts/    sync, ejecución en Pandora, export de tracking, capturas UI
 reports/         comparación, selección, inferencia, calidad, figuras
 exports/         artefactos para FastAPI (semana 2)
@@ -137,3 +137,14 @@ Objetivo: media de `average_precision` por fold (desviación estándar muestral 
 **Lectura honesta.** (a) El CV-AP de Optuna (0,53) es optimista: es el máximo de 150 trials sobre 4 folds con 5 a 17 positivos cada uno (el fold 3 tiene solo 5), es decir, hay sesgo de selección sobre la propia CV. (b) El test no confirma ninguna mejora; el desfase CV-test (0,53 frente a 0,24) es lo esperable cuando se sobreajusta la búsqueda y además cambia la prevalencia (15 % en train, 28 % en test). (c) Observación posterior, no usada para decidir: el mejor SVC (trial 36, 0,521 ± 0,115) está dentro del ruido del HGB (0,535) y sí superaría el umbral con su propia std; el criterio fijado de antemano elige por media máxima, y no se cambió. (d) Las features (clúster espacial, target encoding) mejoraron la CV en ablaciones sueltas, pero con estos tamaños no se pueden separar de variación aleatoria.
 
 **Reproducir la iteración 2** (Pandora): `pip install --user optuna==5.1.0` en el contenedor `lab` (única modificación, igual que pytest; no persiste en la imagen), luego `scripts/run_pandora.sh src.sweep_iter2`, `scripts/run_pandora.sh src.optimize --families svc,hgb,logreg --n-trials 150`, `scripts/run_pandora.sh src.select_iter2`, `scripts/run_pandora.sh src.infer --alias optuna-candidate`, `scripts/run_pandora.sh src.export --alias optuna-candidate` (escribe en `exports/iter2/`; `exports/` de v1 no cambia porque `candidate` no cambió) y `scripts/run_pandora.sh pytest` (9 pruebas). `src/infer.py` y `src/export.py` aceptan `--alias` (`candidate` por defecto, `optuna-candidate`, `iter1`).
+
+## 11. Análisis exploratorio
+
+Notebook ejecutado en Pandora (Python 3.12, `jupyter nbconvert --execute --to notebook --inplace`): [`notebooks/01_EDA.ipynb`](notebooks/01_EDA.ipynb), con figuras en `reports/figures/eda_*.png`. Usa solo el CSV saneado y `src.data`; el notebook lo genera `python -m src.eda` (texto interpretativo en `src/eda_text.py`). Las asociaciones con el objetivo se calculan solo con train y val sirve solo para ver estabilidad; no se tomó ninguna decisión con test.
+
+Hallazgos (cifras del notebook):
+1. **Pocos positivos y prevalencia que sube:** 88 de 487 (18,1 %); train 15,0 %, val 17,1 %, test 27,8 % (test frente a train+val: chi-cuadrado p=0,008). Con esto el mal desempeño en test no es un bug: el test es otro régimen.
+2. **2025-07 parece una carga masiva:** 104 filas (21 %) en 20 días, 60 en 4 días, sobre todo Zamora Chinchipe, Morona Santiago y Pastaza (75 tramos distintos, no son duplicados), con prevalencia 7,7 % frente a 20,9 % en el resto. Además hay 33 filas anteriores a 2020.
+3. **Cambia la composición:** socavación pasa de 19,4 % de las filas en train a 2,1 % en test; derrumbe de 15,4 % a 39,2 %; en test aparecen 3 provincias no vistas en train (11 filas).
+4. **Señal débil, pero la geografía y la distancia son estables:** Cramér's V en train: provincia 0,36, tipo 0,28, zonal 0,27 (en val bajan a 0,16, 0,22 y 0,14); la tasa por provincia y zonal correlaciona 0,87 a 0,88 entre train y val, la del tipo de evento solo 0,21. Mes y temporada lluviosa (V=0,34 y 0,21 en train) no se sostienen en val (0,15 y 0,00).
+5. **Calidad:** faltan `distancia_afectacion_m` (10,7 %) y coordenadas (3,3 %); hay un centinela `lat` = -89,99998 (1 fila, no corregido).
