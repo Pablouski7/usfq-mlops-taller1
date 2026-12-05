@@ -1,0 +1,50 @@
+{
+  "model_uri": "models:/afectacion-vial-canton-semana@candidate",
+  "resultados": [
+    {
+      "canton": "Quito",
+      "provincia": "PICHINCHA",
+      "semana_inicio": "2026-08-31",
+      "prob_afectacion_vial": 0.1435,
+      "pyfunc": 0,
+      "afectacion_semana_previa": 0,
+      "tasa_hist": 0.622
+    },
+    {
+      "canton": "Cuenca",
+      "provincia": "AZUAY",
+      "semana_inicio": "2026-08-31",
+      "prob_afectacion_vial": 0.1196,
+      "pyfunc": 0,
+      "afectacion_semana_previa": 0,
+      "tasa_hist": 0.446
+    },
+    {
+      "canton": "Loja",
+      "provincia": "LOJA",
+      "semana_inicio": "2026-08-31",
+      "prob_afectacion_vial": 0.0997,
+      "pyfunc": 0,
+      "afectacion_semana_previa": 0,
+      "tasa_hist": 0.38
+    },
+    {
+      "canton": "Esmeraldas",
+      "provincia": "ESMERALDAS",
+      "semana_inicio": "2026-08-31",
+      "prob_afectacion_vial": 0.0615,
+      "pyfunc": 0,
+      "afectacion_semana_previa": 0,
+      "tasa_hist": 0.149
+    },
+    {
+      "canton": "Guayaquil",
+      "provincia": "GUAYAS",
+      "semana_inicio": "2026-08-31",
+      "prob_afectacion_vial": 0.0082,
+      "pyfunc": 0,
+      "afectacion_semana_previa": 0,
+      "tasa_hist": 0.029
+    }
+  ]
+}

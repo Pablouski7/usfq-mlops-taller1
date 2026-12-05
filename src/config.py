@@ -61,3 +61,26 @@ BASELINE_NAME = "rf-n200-d5-balanced"      # candidato v1, evaluado con la misma
 #  3. Si no se cumple: «sin mejora significativa» y se conserva el mas simple (el baseline v1);
 #     el alias `candidate` NO se mueve.
 SELECTION_STD_K = 1.0
+
+
+# ---------------------------------------------------------------------------------------------
+# Iteracion 3: panel canton-semana (SGR + MIT)
+# ---------------------------------------------------------------------------------------------
+COSTA_PROV = {"MANABÍ", "ESMERALDAS", "EL ORO", "SANTA ELENA", "GUAYAS", "LOS RÍOS", "SANTO DOMINGO DE LOS TSÁCHILAS"}
+AMAZONIA_PROV = {"MORONA SANTIAGO", "PASTAZA", "ZAMORA CHINCHIPE", "NAPO", "SUCUMBÍOS", "ORELLANA"}
+EXPERIMENT_PANEL = "taller1-panel-canton-semana"
+REGISTERED_PANEL = "afectacion-vial-canton-semana"
+PANEL_ITERATION = "3"
+PANEL_CV_SPLITS = 4        # TimeSeriesSplit sobre semanas unicas de train+val (ventana creciente)
+PANEL_OPTUNA_TRIALS, PANEL_OPTUNA_TIMEOUT_S = 40, 600
+PANEL_STUDY = "taller1-panel-optuna"
+# CRITERIO DE SELECCION (fijado ANTES de ver resultados del panel):
+#  0. Un modelo solo vale si su AP en val supera el AP en val de las DOS lineas base
+#     (persistencia y climatologia del canton x mes).
+#  1. Incumbente = el modelo valido con mayor media de AP en la CV temporal (train+val).
+#  2. Optuna (TPE, semilla 42, <=40 trials, <=10 min) busca solo en la familia del incumbente y optimiza
+#     la media de AP en la misma CV. Mejora real solo si
+#     CV-AP(optuna) - CV-AP(incumbente) >= 1 * max(std_folds(optuna), std_folds(incumbente)); si no, se
+#     conserva el incumbente (mas simple) como `candidate`.
+#  3. Variantes sin lluvia y nowcast (lluvia de la semana t) son descriptivas: no entran a la seleccion.
+#  4. El test (2026-05..2026-08) se evalua UNA vez, solo para el candidato final y las lineas base.

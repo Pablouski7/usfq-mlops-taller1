@@ -1,5 +1,16 @@
 # Taller 1 MLOps (USFQ MMIA 6024): pipeline reproducible con MLflow
 
+## Iteración 3: afectación vial registrada por cantón y semana
+
+Es un problema distinto de las iteraciones 1 y 2: ordenar cantones por probabilidad de que se registre al menos un evento vial la semana siguiente. La etiqueta vale 1 si la [SGR (`EVENT_ADV_HOST`)](https://sgrportal.gestionderiesgos.gob.ec/server/rest/services/Hosted/EVENT_ADV_HOST/FeatureServer/0) consigna una categoría de vía o si el MIT registra un evento, aun con circulación normal. No estima cierres por tramo. Cero significa «sin registro en estas fuentes», no «sin afectación». La capa SGR no declara licencia explícita; este repositorio privado contiene una selección sin datos personales, no el snapshot completo. La lluvia histórica agregada por semana proviene de Open-Meteo.
+
+- **Diseño:** entrenamiento en 2025, validación entre enero y abril de 2026 y prueba entre mayo y agosto de 2026. El pronóstico usa rezagos por fecha de ocurrencia, lluvia de semanas anteriores y estacionalidad. Es una evaluación retrospectiva: los snapshots no reconstruyen qué registros ya se habían publicado en cada fecha. Las cargas tardías pueden inflar las métricas respecto de un pronóstico en vivo.
+- **Resultado:** el Random Forest seleccionado por validación y CV temporal obtuvo AP 0,460 en validación y 0,207 en prueba (persistencia 0,064; climatología 0,139; prevalencia 0,027). La variante con lluvia observada de la propia semana es descriptiva, no un pronóstico comparable. Optuna completó 40 trials y no superó el umbral fijado para sustituir al candidato.
+- **Evidencia:** [barrido](reports/panel_sweep.md), [Optuna](reports/panel_optuna_summary.json), [prueba](reports/panel_test_once.json), [geocodificación y hashes](reports/sgr_matching.json) y [exportación](exports/panel/metadata.json). MLflow: `taller1-panel-canton-semana`, modelo `afectacion-vial-canton-semana` v1, alias `candidate`.
+- **Reproducción en Pandora:** `scripts/run_pandora.sh src.panel_train`, `scripts/run_pandora.sh src.panel_optimize`, `scripts/run_pandora.sh src.panel_final`, `scripts/run_pandora.sh src.infer_panel` y `scripts/run_pandora.sh src.export_panel`. `panel_final` protege el resultado de prueba existente; no se debe volver a abrir la prueba para elegir modelos.
+
+## Iteraciones 1 y 2: circulación registrada por evento MIT
+
 Clasificación binaria sobre los **Eventos Adversos de la Red Vial Estatal del Ecuador** (Ministerio de Infraestructura y Transporte, MIT): dado un evento (zonal, provincia, tipo, distancia afectada, coordenadas, fecha), estimar si el registro indica **circulación restringida** (`HABILITADA UN CARRIL` o `CERRADA`) frente a `CIRCULACIÓN NORMAL`.
 
 **Uso previsto y límites.** Es un ejercicio de MLOps (tracking, comparación, registro, exportación). Estima el estado de circulación *registrado*; no pronostica cierres de vías ni es una herramienta operativa. Los resultados en test son pobres (ver abajo) y no deben usarse para decisiones reales.
