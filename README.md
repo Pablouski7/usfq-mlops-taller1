@@ -389,6 +389,5 @@ Cada decisión del pipeline, con la alternativa que se descartó y por qué.
 En la implementación de este taller se utilizó **Hermes Agent** como agente principal de asistencia, con modelos de
 lenguaje de Anthropic (Claude). El agente apoyó la escritura y refactorización del código, la ejecución y
 verificación de los pipelines y del tracking, y la redacción de la documentación y los notebooks. Las decisiones de
-diseño, resumidas con su justificación en la sección 12, y los resultados fueron revisados por el estudiante, que
-los comprende y puede justificarlos. Las cifras de este README salen de los runs registrados en MLflow y de los
+diseño, resumidas con su justificación en la sección 12, y los resultados fueron revisados por el estudiante. Las cifras de este README salen de los runs registrados en MLflow y de los
 archivos de `reports/`.
