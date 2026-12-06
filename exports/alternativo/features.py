@@ -37,7 +37,7 @@ def log1p_nonneg(X):
     return np.log1p(np.clip(X, 0, None))
 
 
-# ---- Iteracion 2: features derivadas (solo informacion disponible al reportar el evento) ----
+# ---- Etapa 2: features derivadas (solo informacion disponible al reportar el evento) ----
 MACRO_TIPO = {
     "geotecnico": ["DERRUMBE", "DESLAVE", "DESLIZAMIENTO ROTACIONAL", "DESLIZAMIENTO TRASLACIONAL",
                    "CAÍDA DE ROCAS", "CAÍDA DE SUELO", "FALLA DE TALUD", "ASENTAMIENTO", "FLUJO DE TIERRA"],

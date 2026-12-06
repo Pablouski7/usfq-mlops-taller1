@@ -14,12 +14,11 @@ import mlflow
 import optuna
 import pandas as pd
 
-from src.config import (DATA_CSV, EXPERIMENT_ITER2, N_TRIALS, OPTUNA_DIR, REPORTS, SEED, STUDY_NAME, TIMEOUT_S)
+from src.config import (DATA_CSV, EXPERIMENT_SEARCH, FIGURES as FIG, N_TRIALS, OPTUNA_DIR, REPORTS, SEED,
+                        STUDY_NAME, TIMEOUT_S)
 from src.cv import describe_folds
-from src.iter2_common import cv_metrics, evaluate_spec, flat_params, base_tags, setup
-from src.prepare_data import sha256_file
-
-FIG = REPORTS / "figures"
+from src.cv_runs import base_tags, cv_metrics, evaluate_spec, flat_params, setup
+from src.utils import sha256_file
 
 
 def suggest_spec(trial, families):
@@ -89,7 +88,7 @@ def make_objective(X, y, splits, families):
 
 
 def log_study(study, folds):
-    mlflow.set_experiment(EXPERIMENT_ITER2)
+    mlflow.set_experiment(EXPERIMENT_SEARCH)
     done = [t for t in study.trials if t.state == optuna.trial.TrialState.COMPLETE]
     best = study.best_trial
     with mlflow.start_run(run_name=f"estudio-{STUDY_NAME}") as parent:

@@ -1,18 +1,38 @@
 """Constantes compartidas del Taller 1 (una sola fuente de verdad)."""
+import os
 from pathlib import Path
 
+# ---------------------------------------------------------------------------------------------
+# Rutas
+# ---------------------------------------------------------------------------------------------
 ROOT = Path(__file__).resolve().parents[1]
 DATA_CSV = ROOT / "data" / "raw" / "mit_eventos_adversos_20261205.csv"
-REPORTS = ROOT / "reports"
-EXPORTS = ROOT / "exports"
+DATA_SHA256 = "a5739cdb39f44dad2de9035e45b9af8a4120bfcef489331e3514c990680b7984"  # hash publicado
 
+# Salidas regenerables. TALLER1_OUT permite reproducir en otro directorio sin pisar la evidencia
+# versionada (reports/ y exports/ son los resultados ejecutados en Pandora).
+OUT_ROOT = Path(os.environ.get("TALLER1_OUT", ROOT))
+REPORTS = OUT_ROOT / "reports"
+FIGURES = REPORTS / "figures"
+EXPORTS = OUT_ROOT / "exports"            # candidato oficial (alias `candidate`) para FastAPI
+EXPORTS_ALT = EXPORTS / "alternativo"    # mejor alternativa de la busqueda (alias `optuna-candidate`)
+
+# ---------------------------------------------------------------------------------------------
+# Proyecto y MLflow
+# ---------------------------------------------------------------------------------------------
 SEED = 42
-EXPERIMENT = "taller1-mit-eventos-adversos"
-REGISTERED_MODEL = "mit-circulacion-restringida"
 AUTHOR = "Pablo Herrera"
 COURSE = "USFQ MMIA 6024 MLOps"
+DATASET_TAG = "MIT Ecuador - Eventos Adversos (snapshot 2026-12-05)"
+EXPERIMENT = "taller1-mit-eventos-adversos"     # etapa 1: comparacion base con validacion simple
+EXPERIMENT_SEARCH = "taller1-optuna"            # etapa 2: busqueda ampliada con CV temporal
+REGISTERED_MODEL = "mit-circulacion-restringida"
+ALIAS_CANDIDATE, ALIAS_ALT = "candidate", "optuna-candidate"   # modelo seleccionado / mejor alternativa
 PRIMARY_METRIC = "average_precision"
 
+# ---------------------------------------------------------------------------------------------
+# Datos, particion temporal y columnas
+# ---------------------------------------------------------------------------------------------
 TARGET = "restringida"
 DATE_COL = "fecha_evento"
 
@@ -36,51 +56,31 @@ FORBIDDEN_COLUMNS = [
     "CreationDate", "CreationDate_1", "EditDate", "EditDate_1",
 ]
 
+# ---------------------------------------------------------------------------------------------
+# Etapa 1: comparacion base con validacion simple
+# ---------------------------------------------------------------------------------------------
+# Diferencia de val_average_precision considerada "empate practico": con solo 20 positivos en val,
+# una diferencia menor es ruido. Dentro de la banda gana el mas simple y, a igualdad, el mas barato.
+SELECTION_TOLERANCE = 0.01
 
 # ---------------------------------------------------------------------------------------------
-# Iteracion 2: alternativas de modelo + Optuna.
-# REGLA METODOLOGICA: el test ya se observo en la iteracion 1. Toda busqueda y seleccion usa SOLO
-# train+val (fecha <= VAL_END) mediante CV temporal de ventana creciente. El test se usa una vez,
-# al final, solo como estimacion optimista/no ciega del candidato ya elegido.
+# Etapa 2: busqueda ampliada (mas familias, features derivadas, Optuna) con CV temporal.
+# REGLA METODOLOGICA: toda busqueda y seleccion usa SOLO train+val (fecha <= VAL_END) mediante CV
+# temporal de ventana creciente. El test del candidato base ya se conocia, asi que la evaluacion en test
+# de la mejor alternativa se reporta como estimacion optimista/no ciega y no participa en la decision.
 # ---------------------------------------------------------------------------------------------
-import os
-
-EXPERIMENT_ITER2 = "taller1-optuna"
-ITERATION = "2"
-ALIAS_ITER1, ALIAS_ITER2, ALIAS_CANDIDATE = "iter1", "optuna-candidate", "candidate"
+STAGE_TAG = "2"            # valor del tag `iteration` en los runs de la etapa 2
 CV_N_SPLITS = 4            # TimeSeriesSplit sobre filas ordenadas por fecha (ventana creciente)
 STUDY_NAME = "taller1-optuna-svc-hgb-logreg"
-OPTUNA_DIR = Path(os.environ.get("OPTUNA_DIR", "/work/taller1/optuna"))
+# En el contenedor de Pandora ROOT=/work/taller1, asi que el valor por defecto es el mismo que se uso.
+OPTUNA_DIR = Path(os.environ.get("OPTUNA_DIR", ROOT / "optuna"))
 N_TRIALS, TIMEOUT_S = 150, 1500
-BASELINE_NAME = "rf-n200-d5-balanced"      # candidato v1, evaluado con la misma CV
+BASELINE_NAME = "rf-n200-d5-balanced"      # candidato de la etapa 1, evaluado con la misma CV
 
 # CRITERIO DE SELECCION (fijado ANTES de buscar):
 #  1. Metrica: media de average_precision en los folds de CV temporal (solo train+val).
 #  2. Un candidato mejora al baseline solo si CV-AP(candidato) - CV-AP(baseline) >= SELECTION_STD_K
 #     * max(std_folds(baseline), std_folds(candidato))  (std muestral, ddof=1).
-#  3. Si no se cumple: «sin mejora significativa» y se conserva el mas simple (el baseline v1);
+#  3. Si no se cumple: «sin mejora significativa» y se conserva el mas simple (el candidato base, v1);
 #     el alias `candidate` NO se mueve.
 SELECTION_STD_K = 1.0
-
-
-# ---------------------------------------------------------------------------------------------
-# Iteracion 3: panel canton-semana (SGR + MIT)
-# ---------------------------------------------------------------------------------------------
-COSTA_PROV = {"MANABÍ", "ESMERALDAS", "EL ORO", "SANTA ELENA", "GUAYAS", "LOS RÍOS", "SANTO DOMINGO DE LOS TSÁCHILAS"}
-AMAZONIA_PROV = {"MORONA SANTIAGO", "PASTAZA", "ZAMORA CHINCHIPE", "NAPO", "SUCUMBÍOS", "ORELLANA"}
-EXPERIMENT_PANEL = "taller1-panel-canton-semana"
-REGISTERED_PANEL = "afectacion-vial-canton-semana"
-PANEL_ITERATION = "3"
-PANEL_CV_SPLITS = 4        # TimeSeriesSplit sobre semanas unicas de train+val (ventana creciente)
-PANEL_OPTUNA_TRIALS, PANEL_OPTUNA_TIMEOUT_S = 40, 600
-PANEL_STUDY = "taller1-panel-optuna-asof"
-# CRITERIO DE SELECCION (fijado ANTES de ver resultados del panel):
-#  0. Un modelo solo vale si su AP en val supera el AP en val de las DOS lineas base
-#     (persistencia y climatologia del canton x mes).
-#  1. Incumbente = el modelo valido con mayor media de AP en la CV temporal (train+val).
-#  2. Optuna (TPE, semilla 42, <=40 trials, <=10 min) busca solo en la familia del incumbente y optimiza
-#     la media de AP en la misma CV. Mejora real solo si
-#     CV-AP(optuna) - CV-AP(incumbente) >= 1 * max(std_folds(optuna), std_folds(incumbente)); si no, se
-#     conserva el incumbente (mas simple) como `candidate`.
-#  3. Variantes sin lluvia y nowcast (lluvia de la semana t) son descriptivas: no entran a la seleccion.
-#  4. El test (2026-05..2026-08) se evalua UNA vez, solo para el candidato final y las lineas base.

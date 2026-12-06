@@ -1,67 +1,65 @@
 #!/usr/bin/env python3
-"""Comprueba un servidor MLflow restaurado, no necesita acceso a Pandora ni reentrena."""
+"""Comprueba un servidor MLflow restaurado desde el paquete de tracking (no necesita Pandora ni reentrena).
+
+Verifica: los dos experimentos y su numero de runs, los runs de la comparacion base con hash, semilla, firma,
+ejemplo de entrada y artefactos de evaluacion, los aliases del modelo registrado y la paridad de probabilidades
+entre el modelo del registro y el exportado en exports/ (y exports/alternativo/).
+
+Uso (desde la raiz del repo): python -m scripts.verify_tracking --tracking-uri http://127.0.0.1:5000
+"""
 import argparse
 import json
-from pathlib import Path
 
 import mlflow
 import numpy as np
 import pandas as pd
 from mlflow import MlflowClient
 
-from src.config import EXPERIMENT_PANEL, REGISTERED_PANEL
-from src.panel import FEATURES_MAIN
-from src.panel_models import to_float
-from src.panel_serving import positive_probability
+from src.config import (ALIAS_ALT, ALIAS_CANDIDATE, DATA_SHA256, EXPERIMENT, EXPERIMENT_SEARCH,
+                        INPUT_COLUMNS, REGISTERED_MODEL, ROOT)
 
-EXPERIMENTS = ("taller1-mit-eventos-adversos", "taller1-optuna", EXPERIMENT_PANEL)
-ALIASES = {
-    "mit-circulacion-restringida": ("candidate", "iter1", "optuna-candidate"),
-    REGISTERED_PANEL: ("candidate",),
-}
+EXPECTED_ALIASES = {ALIAS_CANDIDATE: "1", ALIAS_ALT: "2"}
+EXPORT_DIRS = {ALIAS_CANDIDATE: ROOT / "exports", ALIAS_ALT: ROOT / "exports" / "alternativo"}
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--tracking-uri", required=True)
-    parser.add_argument("--panel-export", type=Path, required=True)
-    args = parser.parse_args()
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("--tracking-uri", required=True)
+    args = ap.parse_args()
     mlflow.set_tracking_uri(args.tracking_uri)
-    mlflow.set_registry_uri(args.tracking_uri)
     client = MlflowClient()
-    seen = set()
-    for name in EXPERIMENTS:
+
+    for name in (EXPERIMENT, EXPERIMENT_SEARCH):
         exp = client.get_experiment_by_name(name)
-        if exp is None:
-            raise ValueError(f"Falta el experimento {name}")
-        runs = mlflow.search_runs([exp.experiment_id], output_format="list")
-        if not runs:
-            raise ValueError(f"No hay runs en {name}")
+        assert exp is not None, f"falta el experimento {name}"
+        runs = mlflow.search_runs([exp.experiment_id])
         print(f"{name}: {len(runs)} runs")
-    for name, aliases in ALIASES.items():
-        for alias in aliases:
-            mv = client.get_model_version_by_alias(name, alias)
-            key = (name, mv.version)
-            if key not in seen:
-                mlflow.sklearn.load_model(f"models:/{name}/{mv.version}")
-                seen.add(key)
-            print(f"{name}@{alias} -> v{mv.version}")
-    folder = args.panel_export
-    meta = json.loads((folder / "metadata.json").read_text())
-    if client.get_model_version_by_alias(REGISTERED_PANEL, "candidate").version != str(meta["model_version"]):
-        raise ValueError("El alias restaurado no corresponde al artefacto exportado")
-    evaluation = client.get_run(meta["evaluation_run_id"])
-    if evaluation.data.tags.get("stage") != "final-test-once":
-        raise ValueError("Falta la evaluación original del modelo")
-    X = to_float(pd.DataFrame(json.loads((folder / "input_example.json").read_text())), FEATURES_MAIN)
-    native = mlflow.sklearn.load_model(str(folder / "mlflow_model"))
-    remote = mlflow.pyfunc.load_model(f"models:/{REGISTERED_PANEL}@candidate")
-    actual = positive_probability(remote.predict(X))
-    expected = native.predict_proba(X)[:, 1]
-    np.testing.assert_allclose(actual, expected, rtol=0, atol=1e-12)
-    local = mlflow.pyfunc.load_model(str(folder / "mlflow_model"))
-    np.testing.assert_allclose(positive_probability(local.predict(X)), expected, rtol=0, atol=1e-12)
-    print(f"Paridad pyfunc local y restaurado: {len(X)} filas, tolerancia 1e-12")
+
+    exp1 = client.get_experiment_by_name(EXPERIMENT)
+    train_runs = client.search_runs([exp1.experiment_id], "tags.stage = 'candidate-training'")
+    assert len(train_runs) >= 6, "la rubrica exige al menos 6 runs"
+    for r in train_runs:
+        assert r.data.params["data_sha256"] == DATA_SHA256 and r.data.params["seed"] == "42"
+        arts = {a.path for a in client.list_artifacts(r.info.run_id, "evaluacion")}
+        assert {"evaluacion/confusion_matrix_val.png", "evaluacion/pr_curve_val.png"} <= arts, arts
+        info = mlflow.models.get_model_info(f"runs:/{r.info.run_id}/model")
+        assert info.signature is not None and info.saved_input_example_info is not None
+    print(f"{len(train_runs)} runs de la comparacion base con hash, semilla, firma, input_example y artefactos")
+
+    for alias, version in EXPECTED_ALIASES.items():
+        mv = client.get_model_version_by_alias(REGISTERED_MODEL, alias)
+        assert str(mv.version) == version, (alias, mv.version)
+        print(f"{REGISTERED_MODEL}@{alias} -> v{mv.version}")
+
+    for alias, folder in EXPORT_DIRS.items():
+        X = pd.DataFrame(json.loads((folder / "input_example.json").read_text(encoding="utf-8")))[INPUT_COLUMNS]
+        for c in ("distancia_afectacion_m", "lon", "lat"):
+            X[c] = X[c].astype(float)
+        remote = mlflow.sklearn.load_model(f"models:/{REGISTERED_MODEL}@{alias}").predict_proba(X)[:, 1]
+        local = mlflow.sklearn.load_model(str(folder / "mlflow_model")).predict_proba(X)[:, 1]
+        np.testing.assert_allclose(remote, local, rtol=0, atol=1e-12)
+        print(f"paridad registro vs {folder.relative_to(ROOT)}/mlflow_model ({alias}): {len(X)} filas, tol 1e-12")
+    print("OK")
 
 
 if __name__ == "__main__":

@@ -27,7 +27,7 @@ def xy(part: pd.DataFrame):
 
 
 def load_trainval() -> pd.DataFrame:
-    """Train+val (fecha <= VAL_END) ordenado por fecha. El test jamas se incluye (iteracion 2)."""
+    """Train+val (fecha <= VAL_END) ordenado por fecha. El test jamas se incluye (CV de la etapa 2)."""
     df = load_data()
     df = df[df[DATE_COL] <= VAL_END].sort_values(DATE_COL, kind="mergesort").reset_index(drop=True)
     return df

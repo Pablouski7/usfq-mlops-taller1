@@ -1,15 +1,13 @@
-"""Utilidades de la iteracion 2: especificaciones de modelo, CV y registro de runs en MLflow."""
+"""Utilidades de la etapa 2 (busqueda con CV temporal): especificaciones de modelo, CV y registro de runs en MLflow."""
 import platform
 
 import mlflow
-import numpy as np
 import sklearn
 
-from src.config import AUTHOR, COURSE, DATA_CSV, EXPERIMENT_ITER2, ITERATION, SEED
-from src.cv import cv_evaluate, describe_folds, temporal_cv_splits
+from src.config import AUTHOR, COURSE, SEED, STAGE_TAG
+from src.cv import cv_evaluate, temporal_cv_splits
 from src.data import load_trainval, xy
 from src.pipeline import COMPLEXITY, DEFAULT_FEATS, build_pipeline
-from src.prepare_data import sha256_file
 
 
 def setup():
@@ -40,7 +38,7 @@ def cv_metrics(res):
 
 
 def base_tags(stage, extra=None):
-    t = {"iteration": ITERATION, "stage": stage, "author": AUTHOR, "course": COURSE,
+    t = {"iteration": STAGE_TAG, "stage": stage, "author": AUTHOR, "course": COURSE,
          "split": "CV temporal ventana creciente sobre train+val (<=2026-06-30); test NO usado"}
     t.update(extra or {})
     return t

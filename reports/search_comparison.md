@@ -1,4 +1,4 @@
-# Iteracion 2: comparacion (CV temporal sobre train+val; test no usado para seleccionar)
+# Busqueda ampliada: comparacion (CV temporal sobre train+val; test no usado para seleccionar)
 
 Folds: ventana creciente (TimeSeriesSplit, 4 folds, fronteras alineadas a cambio de fecha). CV-AP = media de average_precision por fold; ± = std muestral (ddof=1) entre folds.
 
@@ -25,7 +25,7 @@ Mejora significativa si CV-AP(cand) - CV-AP(base) >= 1.0 x max(std base, std can
 
 ## Test (observado, no ciego)
 
-El test ya se vio en la iteracion 1; esta cifra se calculo una sola vez tras elegir y no se uso para decidir.
+Control no ciego (el test del candidato base ya se conocia): se calculo una sola vez tras elegir y no se uso para decidir.
 
 | metrica | valor |
 |---|---|

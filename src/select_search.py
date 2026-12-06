@@ -1,7 +1,9 @@
-"""Seleccion de la iteracion 2 (criterio CV fijado en config.py), reentrenamiento en train+val,
-evaluacion UNICA en test (ya observado en la iteracion 1: estimacion optimista/no ciega) y registro v2.
+"""Etapa 2, cierre: aplica el criterio CV fijado en config.py a todo lo evaluado (barrido, ablacion, Optuna),
+reentrena la mejor alternativa en train+val, la evalua UNA vez en test como control (no ciego: el test del
+candidato base ya se conocia) y la registra con alias `optuna-candidate`. `candidate` solo se mueve si el
+criterio CV declara una mejora significativa.
 
-Uso: python -m src.select_iter2 [--force]
+Uso: python -m src.select_search [--force]
 """
 import argparse
 import json
@@ -12,7 +14,6 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import mlflow
-import numpy as np
 import optuna
 import pandas as pd
 import skops.io as sio
@@ -20,16 +21,14 @@ import sklearn
 from mlflow import MlflowClient
 from mlflow.models import infer_signature
 
-from src.config import (ALIAS_CANDIDATE, ALIAS_ITER1, ALIAS_ITER2, AUTHOR, BASELINE_NAME, COURSE, DATA_CSV,
-                        EXPERIMENT_ITER2, OPTUNA_DIR, REGISTERED_MODEL, REPORTS, SEED, SELECTION_STD_K, STUDY_NAME)
-from src.data import load_data, load_trainval, temporal_split, xy
+from src.config import (ALIAS_ALT, ALIAS_CANDIDATE, BASELINE_NAME, DATA_CSV, EXPERIMENT_SEARCH, STAGE_TAG,
+                        FIGURES as FIG, OPTUNA_DIR, REGISTERED_MODEL, REPORTS, SEED, SELECTION_STD_K,
+                        STUDY_NAME)
+from src.data import load_data, temporal_split, xy
 from src.evaluation import compute_metrics, log_eval_artifacts, predict_timed
-from src.iter2_common import base_tags, flat_params, make_factory, setup
-from src.pipeline import COMPLEXITY
-from src.prepare_data import sha256_file
-from src.sweep_iter2 import BASELINE, FAMILIES, FEATURE_FLAGS
-
-FIG = REPORTS / "figures"
+from src.cv_runs import base_tags, flat_params, make_factory, setup
+from src.sweep import FAMILIES, FEATURE_FLAGS
+from src.utils import md_table, sha256_file
 M = ["cv_ap_mean", "cv_ap_std", "cv_roc_auc_mean", "cv_brier_mean", "cv_time_s",
      "cv_ap_fold1", "cv_ap_fold2", "cv_ap_fold3", "cv_ap_fold4"]
 
@@ -47,7 +46,7 @@ def spec_catalog(study):
 
 
 def collect():
-    df = mlflow.search_runs(experiment_names=[EXPERIMENT_ITER2])  # la API REST no admite OR en filtros
+    df = mlflow.search_runs(experiment_names=[EXPERIMENT_SEARCH])  # la API REST no admite OR en filtros
     df = df[df["tags.stage"].isin(["baseline", "sweep", "ablation", "optuna-trial"])]
     keep = ["run_id", "tags.mlflow.runName", "tags.stage", "params.model_family"] + [f"metrics.{m}" for m in M]
     df = df[keep].rename(columns=lambda c: c.split(".", 1)[-1])
@@ -60,11 +59,6 @@ def decide(base, cand):
     paired = [c - b for c, b in zip([cand[f"cv_ap_fold{i}"] for i in range(1, 5)], [base[f"cv_ap_fold{i}"] for i in range(1, 5)])]
     return {"gain": float(gain), "threshold": float(thr), "significant": bool(gain >= thr),
             "paired_fold_diffs": [float(x) for x in paired], "folds_better": int(sum(d > 0 for d in paired))}
-
-
-def md_table(d):
-    return "| " + " | ".join(d.columns) + " |\n|" + "|".join("---" for _ in d.columns) + "|\n" + \
-        "\n".join("| " + " | ".join(str(v) for v in r) + " |" for r in d.itertuples(index=False))
 
 
 def main():
@@ -92,7 +86,7 @@ def main():
                          "cv_ap_media": r["cv_ap_mean"], "cv_ap_std": r["cv_ap_std"],
                          "cv_roc_auc": r["cv_roc_auc_mean"], "cv_brier": r["cv_brier_mean"],
                          "cv_tiempo_s": r["cv_time_s"]} for n, r in rows]).round(4)
-    tab.to_csv(REPORTS / "iter2_comparison.csv", index=False)
+    tab.to_csv(REPORTS / "search_comparison.csv", index=False)
 
     # ---- figura ----
     fig, ax = plt.subplots(figsize=(7.5, 4))
@@ -100,18 +94,18 @@ def main():
     ax.axvline(base["cv_ap_mean"], c="r", ls="--", lw=1, label="baseline v1")
     ax.set_xlabel("CV-AP medio (± std entre folds)"); ax.invert_yaxis(); ax.legend(fontsize=8)
     ax.set_title("CV temporal (train+val): baseline vs familias vs Optuna"); fig.tight_layout()
-    fig.savefig(FIG / "iter2_cv_comparison.png", dpi=130); plt.close(fig)
+    fig.savefig(FIG / "search_cv_comparison.png", dpi=130); plt.close(fig)
     fig, ax = plt.subplots(figsize=(6, 3.8))
     for lab, r in (("baseline v1", base), (f"candidato {cand['run_name']}", cand)):
         ax.plot(range(1, 5), [r[f"cv_ap_fold{i}"] for i in range(1, 5)], marker="o", label=lab)
     ax.set_xticks(range(1, 5)); ax.set_xlabel("fold (ventana creciente)"); ax.set_ylabel("AP")
     ax.legend(fontsize=7); ax.set_title("AP por fold"); fig.tight_layout()
-    fig.savefig(FIG / "iter2_ap_por_fold.png", dpi=130); plt.close(fig)
+    fig.savefig(FIG / "search_ap_por_fold.png", dpi=130); plt.close(fig)
 
     # ---- reentrenar en train+val y evaluar en test UNA vez ----
     client = MlflowClient()
-    mlflow.set_experiment(EXPERIMENT_ITER2)
-    exp = client.get_experiment_by_name(EXPERIMENT_ITER2)
+    mlflow.set_experiment(EXPERIMENT_SEARCH)
+    exp = client.get_experiment_by_name(EXPERIMENT_SEARCH)
     prev = client.search_runs([exp.experiment_id], "tags.stage = 'final-candidate'")
     if prev and not args.force:
         raise SystemExit(f"Ya existe el run final ({prev[0].info.run_id}); el test no se vuelve a usar sin --force.")
@@ -119,11 +113,11 @@ def main():
     X_te, y_te = xy(temporal_split(load_data())["test"])
     pipe = make_factory(spec)()
     t = time.perf_counter(); pipe.fit(X, y); fit_time = time.perf_counter() - t
-    proba, pt = predict_timed(pipe, X_te)               # UNICO uso del test en la iteracion 2
+    proba, pt = predict_timed(pipe, X_te)               # UNICO uso del test en la etapa 2 (control)
     test_m = {k + "_observed": v for k, v in compute_metrics(y_te, proba, prefix="test_").items()}
     with mlflow.start_run(run_name=f"final-{cand['run_name']}") as run:
         mlflow.set_tags(base_tags("final-candidate", {
-            "model_family": spec["family"], "test_status": "test ya observado en iteracion 1: estimacion optimista/no ciega",
+            "model_family": spec["family"], "test_status": "control no ciego: el test del candidato base ya se conocia",
             "criterion_significant": str(d["significant"]), "selected_from_run": cand["run_id"]}))
         mlflow.log_params({"seed": SEED, "python": platform.python_version(), "sklearn": sklearn.__version__,
                            "data_sha256": sha256_file(DATA_CSV), "n_trainval": len(y), "pos_trainval": int(y.sum()),
@@ -133,8 +127,8 @@ def main():
                             "cv_gain_vs_baseline": d["gain"], "cv_gain_threshold": d["threshold"],
                             "fit_time_s": fit_time, "predict_time_s": pt, **test_m})
         log_eval_artifacts(mlflow, y_te, proba, "test_observed")
-        mlflow.log_text(json.dumps({"spec": spec, "decision": d}, indent=2, default=str), "seleccion_iter2.json")
-        for f in ("iter2_cv_comparison.png", "iter2_ap_por_fold.png"):
+        mlflow.log_text(json.dumps({"spec": spec, "decision": d}, indent=2, default=str), "seleccion_busqueda.json")
+        for f in ("search_cv_comparison.png", "search_ap_por_fold.png"):
             mlflow.log_artifact(str(FIG / f), "figuras")
         sig = infer_signature(X, pipe.predict_proba(X)[:, 1])
         trusted = sio.get_untrusted_types(data=sio.dumps(pipe))
@@ -143,25 +137,24 @@ def main():
                                  serialization_format="skops", skops_trusted_types=trusted)
         rid = run.info.run_id
 
-    # ---- registro: v2 con alias optuna-candidate; candidate solo si el criterio CV lo justifica ----
+    # ---- registro: alias optuna-candidate; candidate solo si el criterio CV lo justifica ----
     old = client.get_model_version_by_alias(REGISTERED_MODEL, ALIAS_CANDIDATE)
-    client.set_registered_model_alias(REGISTERED_MODEL, ALIAS_ITER1, old.version)
     mv = mlflow.register_model(f"runs:/{rid}/model", REGISTERED_MODEL)
-    client.set_registered_model_alias(REGISTERED_MODEL, ALIAS_ITER2, mv.version)
-    client.set_model_version_tag(REGISTERED_MODEL, mv.version, "iteration", "2")
+    client.set_registered_model_alias(REGISTERED_MODEL, ALIAS_ALT, mv.version)
+    client.set_model_version_tag(REGISTERED_MODEL, mv.version, "iteration", STAGE_TAG)
     client.set_model_version_tag(REGISTERED_MODEL, mv.version, "cv_selected", str(d["significant"]))
-    client.set_model_version_tag(REGISTERED_MODEL, mv.version, "test_status", "observado en iter 1: optimista/no ciego")
+    client.set_model_version_tag(REGISTERED_MODEL, mv.version, "test_status", "control no ciego: optimista")
     if d["significant"]:
         client.set_registered_model_alias(REGISTERED_MODEL, ALIAS_CANDIDATE, mv.version)
-    verdict = ("MEJORA significativa segun criterio CV: alias `candidate` movido a v" + mv.version) if d["significant"] \
-        else "SIN MEJORA SIGNIFICATIVA segun criterio CV: `candidate` se conserva en v" + old.version
+    verdict = (f"MEJORA significativa segun criterio CV: alias `candidate` movido a v{mv.version}" if d["significant"]
+               else f"SIN MEJORA SIGNIFICATIVA segun criterio CV: `candidate` se conserva en v{old.version}")
     out = {"baseline": BASELINE_NAME, "candidate_run_name": cand["run_name"], "candidate_cv_run_id": cand["run_id"],
-           "final_run_id": rid, "model_version": mv.version, "iter1_version": old.version, "spec": spec,
+           "final_run_id": rid, "model_version": str(mv.version), "base_version": str(old.version), "spec": spec,
            "baseline_cv": {m: float(base[m]) for m in M}, "candidate_cv": {m: float(cand[m]) for m in M},
            "decision": d, "verdict": verdict, "candidate_alias_moved": d["significant"],
-           "test_observed": test_m, "test_note": "test ya observado en iteracion 1; no se ajusto nada despues"}
-    (REPORTS / "selection_iter2.json").write_text(json.dumps(out, indent=2, default=str), encoding="utf-8")
-    md = ["# Iteracion 2: comparacion (CV temporal sobre train+val; test no usado para seleccionar)", "",
+           "test_observed": test_m, "test_note": "control no ciego (el test del candidato base ya se conocia); no se ajusto nada despues"}
+    (REPORTS / "selection_search.json").write_text(json.dumps(out, indent=2, default=str), encoding="utf-8")
+    md = ["# Busqueda ampliada: comparacion (CV temporal sobre train+val; test no usado para seleccionar)", "",
           "Folds: ventana creciente (TimeSeriesSplit, 4 folds, fronteras alineadas a cambio de fecha). "
           "CV-AP = media de average_precision por fold; ± = std muestral (ddof=1) entre folds.", "",
           md_table(tab), "",
@@ -172,9 +165,9 @@ def main():
           f"- Ganancia {d['gain']:.4f}; umbral {d['threshold']:.4f}; folds donde mejora: {d['folds_better']}/4",
           f"- **{verdict}**", "",
           "## Test (observado, no ciego)", "",
-          "El test ya se vio en la iteracion 1; esta cifra se calculo una sola vez tras elegir y no se uso para decidir.", "",
+          "Control no ciego (el test del candidato base ya se conocia): se calculo una sola vez tras elegir y no se uso para decidir.", "",
           "| metrica | valor |\n|---|---|\n" + "\n".join(f"| {k} | {v:.4f} |" for k, v in test_m.items())]
-    (REPORTS / "iter2_comparison.md").write_text("\n".join(md) + "\n", encoding="utf-8")
+    (REPORTS / "search_comparison.md").write_text("\n".join(md) + "\n", encoding="utf-8")
     print(json.dumps(out, indent=2, default=str))
 
 
