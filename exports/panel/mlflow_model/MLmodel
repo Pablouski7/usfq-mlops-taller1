@@ -1,4 +1,4 @@
-artifact_path: mlflow-artifacts:/4/models/m-04ac5c13e4084d7dbf68e786fa929cf9/artifacts
+artifact_path: mlflow-artifacts:/4/models/m-0a533df66790460a8b598f4383f7f6dc/artifacts
 flavors:
   python_function:
     env:
@@ -6,7 +6,7 @@ flavors:
       virtualenv: python_env.yaml
     loader_module: mlflow.sklearn
     model_path: model.skops
-    predict_fn: predict
+    predict_fn: predict_proba
     python_version: 3.12.16
   sklearn:
     code: null
@@ -18,11 +18,11 @@ flavors:
     - sklearn.tree._tree.Tree
 is_signature_from_type_hint: false
 mlflow_version: 3.18.0
-model_id: m-04ac5c13e4084d7dbf68e786fa929cf9
+model_id: m-0a533df66790460a8b598f4383f7f6dc
 model_size_bytes: 13315711
-model_uuid: m-04ac5c13e4084d7dbf68e786fa929cf9
+model_uuid: m-0a533df66790460a8b598f4383f7f6dc
 prompts: null
-run_id: dd49f5efd3624a27ab3cad7e7e52e6cc
+run_id: d54036b0e53e44ad82ea5fa0821b5ad9
 saved_input_example_info:
   artifact_path: input_example.json
   pandas_orient: split
@@ -50,7 +50,8 @@ signature:
     "name": "lon_c", "required": true}, {"type": "double", "name": "lat_c", "required":
     true}, {"type": "string", "name": "region", "required": true}, {"type": "string",
     "name": "provincia", "required": true}]'
-  outputs: '[{"type": "tensor", "tensor-spec": {"dtype": "float64", "shape": [-1]}}]'
+  outputs: '[{"type": "tensor", "tensor-spec": {"dtype": "float64", "shape": [-1,
+    2]}}]'
   params: null
 type_hint_from_example: false
-utc_time_created: '2026-12-05 15:05:29.149742'
+utc_time_created: '2026-12-05 23:57:53.295873'

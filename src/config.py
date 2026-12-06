@@ -73,7 +73,7 @@ REGISTERED_PANEL = "afectacion-vial-canton-semana"
 PANEL_ITERATION = "3"
 PANEL_CV_SPLITS = 4        # TimeSeriesSplit sobre semanas unicas de train+val (ventana creciente)
 PANEL_OPTUNA_TRIALS, PANEL_OPTUNA_TIMEOUT_S = 40, 600
-PANEL_STUDY = "taller1-panel-optuna"
+PANEL_STUDY = "taller1-panel-optuna-asof"
 # CRITERIO DE SELECCION (fijado ANTES de ver resultados del panel):
 #  0. Un modelo solo vale si su AP en val supera el AP en val de las DOS lineas base
 #     (persistencia y climatologia del canton x mes).

@@ -265,6 +265,17 @@
   },
   "granularidad": "una fila por canton y semana ISO; todos los features usan solo informacion hasta t-1",
   "output": {
-    "prob_afectacion_vial": "float64 en [0,1]: P(>=1 evento SGR con via afectada o evento MIT en la semana t)"
+    "prob_afectacion_vial": "float64 en [0,1]: P(>=1 evento SGR con via afectada o evento MIT en la semana t)",
+    "mlflow_pyfunc": {
+      "dtype": "float64",
+      "shape": [
+        -1,
+        2
+      ],
+      "columns": [
+        "P(0)",
+        "P(1)"
+      ]
+    }
   }
 }

@@ -126,13 +126,18 @@ def to_float(df, features):
 
 # ---------------------------------------------------------------- CV temporal por semanas
 def panel_cv_splits(df, n_splits=4):
-    """[(idx_train, idx_val)] posicionales sobre `df` (solo train+val), ventana creciente por semanas."""
+    """Ventana creciente: cada fold incluye solo cantones con algún evento a su corte de train."""
     from sklearn.model_selection import TimeSeriesSplit
     weeks = np.sort(df["semana"].unique())
     out = []
     for tr_w, va_w in TimeSeriesSplit(n_splits=n_splits).split(weeks):
-        tr = np.where(df["semana"].isin(weeks[tr_w]).to_numpy())[0]
-        va = np.where(df["semana"].isin(weeks[va_w]).to_numpy())[0]
+        in_train = df["semana"].isin(weeks[tr_w])
+        observed = df["n_sgr"].gt(0) | df["n_mit"].gt(0)
+        eligible = df["canton_id"].isin(df.loc[in_train & observed, "canton_id"])
+        tr = np.flatnonzero(in_train & eligible)
+        va = np.flatnonzero(df["semana"].isin(weeks[va_w]) & eligible)
+        if not len(tr) or not len(va):
+            raise ValueError("Fold del panel sin cantones elegibles al corte de entrenamiento")
         out.append((tr, va))
     return out
 

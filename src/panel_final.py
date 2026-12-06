@@ -10,16 +10,15 @@ import platform
 import mlflow
 import numpy as np
 import pandas as pd
-import skops.io as sio
 import sklearn
 from mlflow import MlflowClient
-from mlflow.models import infer_signature
 
 from src.config import EXPERIMENT_PANEL, REGISTERED_PANEL, REPORTS, ROOT, SEED
 from src.panel import FEATURES_MAIN, FEATURES_NOWCAST, TARGET, load_panel
 from src.panel_models import (HGB_BASE, SPECS, Climatology, ap_by_region, build_panel_pipeline, metrics,
                               persistence_score, to_float)
 from src.panel_train import data_hashes, tags
+from src.panel_serving import probability_model_options
 from sklearn.metrics import average_precision_score
 
 
@@ -43,7 +42,7 @@ def main():
     ap.add_argument("--force", action="store_true", help="repetir la evaluacion en test")
     force = ap.parse_args().force
     summ = json.loads((REPORTS / "panel_optuna_summary.json").read_text(encoding="utf-8"))
-    sweep = pd.read_csv(REPORTS / "panel_sweep.csv")
+
     client = MlflowClient()
     mlflow.set_experiment(EXPERIMENT_PANEL)
     exp = client.get_experiment_by_name(EXPERIMENT_PANEL)
@@ -110,12 +109,10 @@ def main():
         flat["test_ap_ic95_lo"], flat["test_ap_ic95_hi"] = res["modelo"]["ap_ic95"]
         mlflow.log_metrics(flat)
         Xtv = to_float(trva, FEATURES_MAIN)
-        sig = infer_signature(Xtv, pipe.predict_proba(Xtv)[:, 1])
-        trusted = sio.get_untrusted_types(data=sio.dumps(pipe))
-        mlflow.log_param("skops_trusted_types", ",".join(trusted))
-        mlflow.sklearn.log_model(pipe, name="model", signature=sig, input_example=Xtv.head(3),
-                                 serialization_format="skops", skops_trusted_types=trusted)
-        mv = mlflow.register_model(f"runs:/{run.info.run_id}/model", REGISTERED_PANEL)
+        opts = probability_model_options(pipe, Xtv)
+        mlflow.log_param("skops_trusted_types", ",".join(opts["skops_trusted_types"]))
+        model = mlflow.sklearn.log_model(pipe, name="model", **opts)
+        mv = mlflow.register_model(model.model_uri, REGISTERED_PANEL)
         client.set_registered_model_alias(REGISTERED_PANEL, "candidate", mv.version)
         client.set_model_version_tag(REGISTERED_PANEL, mv.version, "candidato", name)
         res["run_id"], res["model_version"] = run.info.run_id, mv.version

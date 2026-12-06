@@ -10,9 +10,7 @@ import time
 import mlflow
 import numpy as np
 import pandas as pd
-import skops.io as sio
 import sklearn
-from mlflow.models import infer_signature
 
 from src.config import (AUTHOR, COURSE, EXPERIMENT_PANEL, PANEL_CV_SPLITS, PANEL_ITERATION, REPORTS, ROOT, SEED)
 from src.panel import CAT, FEATURES_MAIN, TARGET, load_panel
@@ -20,6 +18,7 @@ from src.panel_models import (COMPLEXITY, SPECS, VARIANTS, Climatology, ap_by_re
                               build_panel_pipeline, fit_predict, metrics, panel_cv, panel_cv_splits,
                               persistence_score, to_float)
 from src.prepare_data import sha256_file
+from src.panel_serving import probability_model_options
 
 DATA = ROOT / "data" / "raw"
 FILES = ["sgr_eventos_viales_20261205.csv", "mit_canton_20261205.csv", "lluvia_semanal_canton_20261205.csv",
@@ -100,11 +99,9 @@ def main():
                       "cv_brier_mean": cv["brier_mean"], "cv_time_s": cv["time_s"], "fit_time_s": fit_s,
                       "predict_time_s": pred_s, **{f"cv_ap_fold{i + 1}": v for i, v in enumerate(cv["ap_folds"])}})
             mlflow.log_metrics({k: v for k, v in m.items() if np.isfinite(v)})
-            sig = infer_signature(Xva, pipe.predict_proba(Xva)[:, 1])
-            trusted = sio.get_untrusted_types(data=sio.dumps(pipe))
-            mlflow.log_param("skops_trusted_types", ",".join(trusted))
-            mlflow.sklearn.log_model(pipe, name="model", signature=sig, input_example=Xva.head(3),
-                                     serialization_format="skops", skops_trusted_types=trusted)
+            opts = probability_model_options(pipe, Xva)
+            mlflow.log_param("skops_trusted_types", ",".join(opts["skops_trusted_types"]))
+            mlflow.sklearn.log_model(pipe, name="model", **opts)
             ids[name] = run.info.run_id
             rows.append({"run": name, "familia": fam, "etapa": stage, "run_id": run.info.run_id,
                          "val_ap": m["val_average_precision"], "val_auc": m["val_roc_auc"], "val_brier": m["val_brier"],

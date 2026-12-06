@@ -1,26 +1,26 @@
 {
   "familia": "rf",
   "incumbente": "rf-n300-d8-leaf5",
-  "incumbente_run_id": "caace145ec974f60b614077647efbc0a",
-  "incumbente_cv_ap": 0.3417661388552812,
-  "incumbente_cv_std": 0.1107771194007954,
-  "optuna_best_trial": 12,
-  "optuna_best_cv_ap": 0.3505466203683624,
-  "optuna_best_cv_std": 0.10210672988975457,
-  "diferencia": 0.00878048151308125,
-  "umbral_1_std": 0.1107771194007954,
+  "incumbente_run_id": "d623a4272f154d0e930c35ffb81b2a53",
+  "incumbente_cv_ap": 0.3475193069567492,
+  "incumbente_cv_std": 0.111642689043368,
+  "optuna_best_trial": 13,
+  "optuna_best_cv_ap": 0.35459372252694077,
+  "optuna_best_cv_std": 0.10880845207565289,
+  "diferencia": 0.007074415570191561,
+  "umbral_1_std": 0.111642689043368,
   "mejora_real": false,
   "n_trials": 40,
   "n_complete": 40,
-  "elapsed_s": 221.49806819995865,
+  "elapsed_s": 358.3285593208857,
   "best_params": {
-    "n_estimators": 100,
-    "max_depth": 7,
-    "min_samples_leaf": 17,
-    "max_features": "log2",
-    "class_weight": "balanced_subsample"
+    "n_estimators": 350,
+    "max_depth": 10,
+    "min_samples_leaf": 16,
+    "max_features": "sqrt",
+    "class_weight": null
   },
   "mejor_linea_base_val_ap": 0.419135282214133,
   "decision": "sin mejora significativa: se conserva el incumbente como candidate",
-  "study_run_id": "dd28911a4a104b969fb15527ae1a8ab5"
+  "study_run_id": "b3ab01cf464c49b3944f9d6a84dec32e"
 }

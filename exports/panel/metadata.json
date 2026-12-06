@@ -1,18 +1,20 @@
 {
   "model_uri": "models:/afectacion-vial-canton-semana@candidate",
   "registered_model": "afectacion-vial-canton-semana",
-  "model_version": "1",
+  "model_version": "2",
   "alias": "candidate",
-  "run_id": "dd49f5efd3624a27ab3cad7e7e52e6cc",
-  "run_name": "final-rf-n300-d8-leaf5",
+  "run_id": "d54036b0e53e44ad82ea5fa0821b5ad9",
+  "run_name": "panel-v1-contrato-probabilidades",
   "seed": 42,
+  "evaluation_run_id": "dd49f5efd3624a27ab3cad7e7e52e6cc",
+  "evaluated_model_version": "1",
   "datasets_sha256": {
     "sgr_eventos_viales_20261205.csv": "669cb1f63a6cda6e435d5986bf3055421f01ecc320ed8a9fad8f0f12210d4703",
     "mit_canton_20261205.csv": "35e9f9d1627cbef416a7fca0926b59457c303b722d259afabf7b9d3ffbd05bf2",
     "lluvia_semanal_canton_20261205.csv": "fbb4153719efe3fd5a9c997b04d6daead292edb63d63136dc3ef9f4703f4772a",
     "cantones_ecu_20261205.csv": "2b7d5ea4392a704dbe229c9cfdfeab9c8fc2bf476001369725eeadd81beef27f"
   },
-  "exported_at_utc": "2026-12-05T15:05:53+00:00",
+  "exported_at_utc": "2026-12-05T23:58:27+00:00",
   "params": {
     "clf__n_estimators": "300",
     "clf__max_depth": "8",

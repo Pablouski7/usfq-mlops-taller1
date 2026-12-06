@@ -4,10 +4,10 @@
 
 Es un problema distinto de las iteraciones 1 y 2: ordenar cantones por probabilidad de que se registre al menos un evento vial la semana siguiente. La etiqueta vale 1 si la [SGR (`EVENT_ADV_HOST`)](https://sgrportal.gestionderiesgos.gob.ec/server/rest/services/Hosted/EVENT_ADV_HOST/FeatureServer/0) consigna una categoría de vía o si el MIT registra un evento, aun con circulación normal. No estima cierres por tramo. Cero significa «sin registro en estas fuentes», no «sin afectación». La capa SGR no declara licencia explícita; este repositorio privado contiene una selección sin datos personales, no el snapshot completo. La lluvia histórica agregada por semana proviene de Open-Meteo.
 
-- **Diseño:** entrenamiento en 2025, validación entre enero y abril de 2026 y prueba entre mayo y agosto de 2026. El pronóstico usa rezagos por fecha de ocurrencia, lluvia de semanas anteriores y estacionalidad. Es una evaluación retrospectiva: los snapshots no reconstruyen qué registros ya se habían publicado en cada fecha. Las cargas tardías pueden inflar las métricas respecto de un pronóstico en vivo.
-- **Resultado:** el Random Forest seleccionado por validación y CV temporal obtuvo AP 0,460 en validación y 0,207 en prueba (persistencia 0,064; climatología 0,139; prevalencia 0,027). La variante con lluvia observada de la propia semana es descriptiva, no un pronóstico comparable. Optuna completó 40 trials y no superó el umbral fijado para sustituir al candidato.
-- **Evidencia:** [barrido](reports/panel_sweep.md), [Optuna](reports/panel_optuna_summary.json), [prueba](reports/panel_test_once.json), [geocodificación y hashes](reports/sgr_matching.json) y [exportación](exports/panel/metadata.json). MLflow: `taller1-panel-canton-semana`, modelo `afectacion-vial-canton-semana` v1, alias `candidate`.
-- **Reproducción en Pandora:** `scripts/run_pandora.sh src.panel_train`, `scripts/run_pandora.sh src.panel_optimize`, `scripts/run_pandora.sh src.panel_final`, `scripts/run_pandora.sh src.infer_panel` y `scripts/run_pandora.sh src.export_panel`. `panel_final` protege el resultado de prueba existente; no se debe volver a abrir la prueba para elegir modelos.
+- **Diseño:** entrenamiento en 2025, validación entre enero y abril de 2026 y prueba entre mayo y agosto de 2026. En CV temporal, cada fold usa en entrenamiento y validación solo cantones con al menos un evento SGR/MIT observado por fecha de ocurrencia hasta su corte de entrenamiento (205, 216, 220 y 220 cantones). El pronóstico usa rezagos, lluvia de semanas anteriores y estacionalidad. Sigue siendo retrospectivo: los snapshots no reconstruyen qué registros ya se habían publicado en cada fecha. Las cargas tardías impiden interpretar estas métricas como rendimiento en vivo.
+- **Resultado histórico, sin repetir test:** el Random Forest evaluado obtuvo AP 0,460 en validación y 0,207 en prueba (persistencia 0,064; climatología 0,139; prevalencia global 0,027). Los IC del modelo y de climatología se solapan; no se ha demostrado una ventaja robusta mediante una comparación pareada. El AP en Costa fue 0,039; no se compara con la prevalencia global como si fuera una línea base regional. La variante con lluvia de la propia semana es solo descriptiva. El HGB sin lluvia obtuvo AP 0,214, pero compararlo con el Random Forest no aísla el efecto de la lluvia.
+- **Evidencia:** [barrido con CV corregida](reports/panel_sweep.md), [Optuna con CV corregida](reports/panel_optuna_summary.json), [prueba histórica](reports/panel_test_once.json), [geocodificación y hashes](reports/sgr_matching.json) y [exportación](exports/panel/metadata.json). MLflow: `taller1-panel-canton-semana`, modelo `afectacion-vial-canton-semana`. El estudio corregido completó 40 ensayos: el mejor Optuna obtuvo AP medio de CV 0,355 frente a 0,348 del candidato; la diferencia de 0,007 no superó el umbral predefinido de 0,112. `candidate` conserva el modelo ajustado de la prueba histórica y corrige su contrato de inferencia sin reentrenarlo.
+- **Reproducción en Pandora:** `scripts/run_pandora.sh src.panel_train` y `scripts/run_pandora.sh src.panel_optimize` reproducen la selección sin tocar test; el estudio corregido usa el identificador `taller1-panel-optuna-asof`. `scripts/run_pandora.sh src.infer_panel --cantones Quito` y `scripts/run_pandora.sh src.export_panel` no reentrenan. `pyfunc.predict` y `predict_proba` devuelven `[P(0), P(1)]` por fila; para ordenar cantones, usa la columna `[:, 1]`. No vuelvas a abrir la prueba histórica con `panel_final --force` para elegir modelos.
 
 ## Iteraciones 1 y 2: circulación registrada por evento MIT
 
@@ -61,12 +61,15 @@ Medidas contra fuga:
 ### Acceso a MLflow
 - UI y API: servicio `mlflow` del stack `~/Projects/usfq-mlops` en Pandora (puerto 15000 solo en `127.0.0.1`). Desde el laptop: `ssh -NT -L 127.0.0.1:15000:127.0.0.1:15000 pandora-vpn` y abrir http://127.0.0.1:15000. Dentro del contenedor `lab`: `MLFLOW_TRACKING_URI=http://mlflow:5000`.
 - Capturas de la UI: `reports/figures/mlflow_ui_runs_list.png`, `mlflow_ui_compare_runs.png`, `mlflow_ui_registered_model.png` (`scripts/capture_ui.py`).
-- **Copia portátil del tracking** (BD + artefactos): `scripts/export_tracking.sh` genera `taller1_tracking_YYYYMMDD.tar.gz` (BD con `sqlite3 .backup` + artefactos del experimento) fuera del repo; se adjunta como asset de release. Contiene también un experimento ajeno de la infraestructura (solo su metadato en la BD). Restaurar:
+- **Copia portátil del tracking:** con los experimentos en reposo, `scripts/export_tracking.sh` genera fuera del repo `taller1_tracking_YYYYMMDD_HHMMSS.tar.gz` y su SHA-256. Por defecto respalda la BD con `sqlite3 .backup` y todo el árbol de artefactos, incluidas las tres iteraciones. Un segundo argumento con IDs genera un paquete parcial que no sirve para la entrega completa. Restaura solo un archivo de origen confiable, en un directorio vacío:
   ```bash
-  tar xzf taller1_tracking_YYYYMMDD.tar.gz && cd tracking
-  mlflow server --backend-store-uri sqlite:///mlflow.db --artifacts-destination ./artifacts --port 5000
+  sha256sum -c taller1_tracking_YYYYMMDD_HHMMSS.tar.gz.sha256
+  tar -xzf taller1_tracking_YYYYMMDD_HHMMSS.tar.gz
+  mlflow server --host 127.0.0.1 --port 5000 --workers 1 \
+    --backend-store-uri "sqlite:///$PWD/tracking/mlflow.db" \
+    --serve-artifacts --artifacts-destination "$PWD/tracking/artifacts"
   ```
-  Verificado: tras restaurar, `models:/mit-circulacion-restringida@candidate` carga y `search_runs` devuelve los 8 runs.
+  Desde la raíz de este repositorio, ejecuta `python -m scripts.verify_tracking --tracking-uri http://127.0.0.1:5000 --panel-export exports/panel`. Comprueba los tres experimentos, la resolución de aliases y la paridad de las probabilidades del panel exportado y restaurado.
 
 ## 5. Comparación, selección y evaluación en test (`src/compare_select.py`)
 Se compara por API con `mlflow.search_runs` (no a mano). **Criterio explícito:** (1) máximo `val_average_precision`; (2) se consideran empatados los runs a menos de 0,01 de ese máximo (con 20 positivos en val, menos que eso es ruido); (3) dentro de esa banda, el de menor complejidad (logreg < hgb < rf) y luego el de menor `fit_time_s` (costo). Resultado: **`rf-n200-d5-balanced`** (AP val 0,397; ROC-AUC 0,690; recall 0,65; fit 0,56 s), sin empates en la banda.
@@ -104,7 +107,7 @@ Regenerar el CSV requiere el JSON privado (no incluido): `python -m src.prepare_
 ## 9. Estructura
 ```
 data/raw/        CSV saneado (+ hash arriba)       src/        código (prepare_data, data, features, pipeline, train, compare_select, infer, export, data_quality; iteración 2: cv, sweep_iter2, optimize, select_iter2; EDA: eda, eda_text)
-tests/           pytest (9 pruebas)                scripts/    sync, ejecución en Pandora, export de tracking, capturas UI
+tests/           pytest (18 pruebas)               scripts/    sync, ejecución en Pandora, export y verificación de tracking, capturas UI
 reports/         comparación, selección, inferencia, calidad, figuras
 exports/         artefactos para FastAPI (semana 2)
 ```

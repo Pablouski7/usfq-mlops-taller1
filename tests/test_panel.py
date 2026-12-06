@@ -74,6 +74,35 @@ def test_universo_se_define_solo_con_train():
     assert set(p["canton_id"]) == {"A"}
 
 
+def test_cv_excluye_canton_que_debuta_despues_del_corte():
+    from src.panel_models import panel_cv_splits
+
+    p = synth(extra_sgr={"canton_id": ["B"], "fecha": ["2025-12-02"],
+                         "categoriadelavia": [None], "estadoactualdelaviaodelinf": [None]})
+    tv = p[p["particion"].isin(["train", "val"])].reset_index(drop=True)
+    splits = panel_cv_splits(tv)
+    assert set(tv.iloc[splits[0][0]]["canton_id"]) == {"A"}
+    assert set(tv.iloc[splits[0][1]]["canton_id"]) == {"A"}
+    assert set(tv.iloc[splits[-1][0]]["canton_id"]) == {"A", "B"}
+    assert set(tv.iloc[splits[-1][1]]["canton_id"]) == {"A", "B"}
+
+
+def test_pyfunc_del_panel_devuelve_las_mismas_probabilidades(tmp_path):
+    import mlflow
+    from sklearn.linear_model import LogisticRegression
+
+    from src.panel_serving import probability_model_options, positive_probability
+
+    X = pd.DataFrame({"x": [0., 1., 2., 3.]})
+    pipe = LogisticRegression().fit(X, [0, 0, 1, 1])
+    model_path = tmp_path / "model"
+    mlflow.sklearn.save_model(pipe, model_path, **probability_model_options(pipe, X))
+    generic = mlflow.pyfunc.load_model(model_path).predict(X)
+    assert generic.shape == (4, 2)
+    assert np.allclose(generic, pipe.predict_proba(X))
+    assert np.allclose(positive_probability(generic), pipe.predict_proba(X)[:, 1])
+
+
 def test_particion_sin_solape_y_ordenada():
     p = synth()
     sets = {k: set(p.loc[p["particion"] == k, "semana"]) for k in ("train", "val", "test", "futuro")}

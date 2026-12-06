@@ -20,6 +20,8 @@ def main():
     client = MlflowClient()
     mv = client.get_model_version_by_alias(REGISTERED_PANEL, "candidate")
     run = client.get_run(mv.run_id)
+    evaluation_run_id = mv.tags.get("evaluation_run_id", mv.run_id)
+    evaluation = client.get_run(evaluation_run_id)
     mdir = out / "mlflow_model"
     if mdir.exists():
         shutil.rmtree(mdir)
@@ -42,7 +44,8 @@ def main():
     (out / "schema.json").write_text(json.dumps(
         {"input_columns": FEATURES_MAIN, "columns": cols,
          "granularidad": "una fila por canton y semana ISO; todos los features usan solo informacion hasta t-1",
-         "output": {"prob_afectacion_vial": "float64 en [0,1]: P(>=1 evento SGR con via afectada o evento MIT en la semana t)"}},
+         "output": {"prob_afectacion_vial": "float64 en [0,1]: P(>=1 evento SGR con via afectada o evento MIT en la semana t)",
+                    "mlflow_pyfunc": {"dtype": "float64", "shape": [-1, 2], "columns": ["P(0)", "P(1)"]}}},
         indent=2, ensure_ascii=False), encoding="utf-8")
     nxt = panel[panel["particion"] == "futuro"][FEATURES_MAIN].head(2)
     ex = nxt.astype(object).where(nxt.notna(), None)
@@ -51,10 +54,12 @@ def main():
     meta = {
         "model_uri": URI, "registered_model": REGISTERED_PANEL, "model_version": mv.version, "alias": "candidate",
         "run_id": mv.run_id, "run_name": run.info.run_name, "seed": SEED,
+        "evaluation_run_id": evaluation_run_id,
+        "evaluated_model_version": mv.tags.get("evaluated_model_version", mv.tags.get("source_model_version", mv.version)),
         "datasets_sha256": data_hashes(), "exported_at_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-        "params": {k: v for k, v in run.data.params.items() if k.startswith("clf__")},
-        "fitted_on": run.data.params.get("fitted_on"),
-        "test_metrics": {k: v for k, v in run.data.metrics.items() if k.startswith("test_") and "region" not in k},
+        "params": {k: v for k, v in evaluation.data.params.items() if k.startswith("clf__")},
+        "fitted_on": evaluation.data.params.get("fitted_on"),
+        "test_metrics": {k: v for k, v in evaluation.data.metrics.items() if k.startswith("test_") and "region" not in k},
         "libraries": {"python": platform.python_version(), "mlflow": mlflow.__version__, "scikit-learn": sklearn.__version__,
                       "pandas": pandas.__version__, "numpy": numpy.__version__, "scipy": scipy.__version__,
                       "matplotlib": matplotlib.__version__, "joblib": joblib.__version__},
