@@ -376,6 +376,9 @@ md("""
 - Limitaciones de datos: capa viva y editable públicamente, cargas retroactivas, 33 fechas anteriores a 2020,
   24 filas con posible duplicado no eliminadas, umbral 0,5 sin optimizar.
 - Siguiente paso (semana 2): servir `exports/` (pipeline + `schema.json` + `features.py`) con FastAPI.
+- Todas las decisiones, con la alternativa descartada y su justificación, están en la sección 12 del README.
+- Uso de IA generativa: se utilizó **Hermes Agent** (con modelos Claude de Anthropic) como agente principal de
+  asistencia en la implementación; las decisiones y resultados fueron revisados por el estudiante (README, sección 13).
 """)
 
 nb = nbf.v4.new_notebook(cells=cells, metadata={

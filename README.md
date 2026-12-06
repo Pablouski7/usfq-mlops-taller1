@@ -23,6 +23,7 @@ entrega en el orden de la rúbrica. Está ejecutado contra el tracking restaurad
 | Comparación y selección (15) | secciones 6-8, `reports/runs_comparison.md`, `reports/search_comparison.md`, capturas de la UI |
 | Recuperación e inferencia (10) | sección 9, `src/infer.py`, `reports/inference_example.json`, `exports/` |
 | Documentación y repositorio (5) | este README, `notebooks/00_Resumen_Taller1.ipynb` |
+| Justificación de todas las decisiones | sección 12 (decisión, alternativa descartada y motivo) |
 
 **Flujo en una línea:** datos saneados con hash → partición temporal → pipeline sklearn → comparación base de
 7 runs en validación → búsqueda ampliada con CV temporal (barrido, ablación de features y Optuna) para comprobar si
@@ -320,10 +321,74 @@ reports/             comparaciones, selección, inferencia, calidad, Optuna y fi
 exports/             artefactos para FastAPI: modelo seleccionado (candidate) en la raíz, alternativa en alternativo/
 ```
 
-## 12. Uso de IA generativa
+## 12. Decisiones y justificación
 
-Se usó IA generativa (un asistente de programación basado en Claude, de Anthropic) como apoyo para escribir y
-refactorizar código, redactar documentación y revisar la metodología. Las decisiones de diseño (dataset, métrica,
-partición temporal, columnas excluidas por fuga, criterios de selección fijados antes de buscar) y los resultados
-fueron revisados por el estudiante, que puede justificarlos. Las cifras de este README salen de los runs registrados
-en MLflow y de los archivos de `reports/`.
+Cada decisión del pipeline, con la alternativa que se descartó y por qué.
+
+**Problema y datos**
+
+| decisión | alternativa descartada | justificación |
+|---|---|---|
+| Dataset de eventos adversos del MIT | churn sintético de clase u otro dataset de Kaggle | Es un registro público real, distinto del de clase, con objetivo binario desbalanceado y problemas reales (faltantes, fechas atípicas, datos personales, capa viva) que obligan a documentar calidad y prevenir fuga. |
+| Objetivo = un carril o cerrada frente a normal | clasificar los tres estados | Con 88 positivos, separar «un carril» de «cerrada» dejaría clases de pocas decenas; la pregunta operativa es si hubo restricción. |
+| Snapshot congelado + SHA-256 en cada run | leer la capa en vivo | La capa se edita públicamente y crece con cargas retroactivas (483 → 488 registros en un mes); sin snapshot y hash no se puede demostrar con qué datos se entrenó. |
+| Redistribuir solo el CSV saneado | publicar el JSON crudo | El crudo trae nombres y usuarios; la LOTAIP excluye la información confidencial, así que solo se versionan columnas no personales. |
+| Eliminar solo duplicados exactos (1) | eliminar también los 24 probables | Sin ID de siniestro, dos eventos en la misma fecha, provincia, tipo y tramo pueden ser distintos; como comparten fecha caen en la misma partición y no generan fuga. |
+| Mantener las 33 fechas anteriores a 2020 y el centinela de `lat` | corregirlos o descartarlos | No hay fuente para corregirlos; quedan en train, se documentan y la imputación/escalado los absorbe. Corregirlos a mano sería una decisión sin evidencia. |
+
+**Partición y fuga**
+
+| decisión | alternativa descartada | justificación |
+|---|---|---|
+| Partición temporal | aleatoria o estratificada | El uso real es predecir eventos futuros; mezclar fechas filtraría información del futuro y sobrestimaría el desempeño. |
+| Cortes en 2025-12-31 y 2026-06-30 | cortes por proporción fija | Fronteras de calendario fáciles de auditar que dejan positivos suficientes para medir: 41 en train, 20 en val y 27 en test. |
+| Excluir situación, recursos, maquinaria, observaciones y fechas de captura/edición | usarlas como features | Se conocen después del evento o como consecuencia del cierre: usarlas sería fuga directa del objetivo. |
+| Excluir `tramo` y `objectid` | usarlos como features | `tramo` tiene 385 valores distintos en 487 filas (memorización, sin generalización); `objectid` es un identificador interno. |
+| Todo el preprocesamiento dentro de un `Pipeline` | transformar el dataset completo antes de partir | Así medianas, categorías y escalas se aprenden solo con los datos de entrenamiento de cada ajuste o fold. |
+
+**Pipeline**
+
+| decisión | alternativa descartada | justificación |
+|---|---|---|
+| Imputar distancia y coordenadas con la mediana + indicador de faltante | media o eliminar filas | La distancia es muy asimétrica (mediana 30 m, máximo 29 000 m, asimetría 14); la mediana es robusta, eliminar filas perdería al menos el 11 % de los datos y el indicador conserva la posible información del faltante. |
+| `log1p` + escalado de la distancia | distancia cruda | Reduce el efecto de los extremos; el escalado es necesario para LogisticRegression, SVC y kNN y no afecta a los árboles. |
+| Categóricas: `OTRO` + one-hot con `min_frequency=5` e `infrequent_if_exist` | one-hot sin agrupar | Las categorías raras no se pueden estimar con tan pocas filas, y en test aparecen provincias nuevas: así se agrupan sin error. |
+| Mes y día de la semana en seno/coseno + temporada lluviosa; sin año | fecha ordinal o año | La codificación cíclica respeta que diciembre y enero son vecinos; el año extrapolaría fuera del rango de entrenamiento. |
+| LogisticRegression, RandomForest y HistGradientBoosting en la comparación base | una sola familia | Un modelo lineal interpretable y barato, un bosque no lineal y un boosting como contraste cubren los compromisos de complejidad y costo que pide la rúbrica. |
+| Rejilla sobre regularización, profundidad y `class_weight` | rejillas grandes | Son los hiperparámetros con más efecto con pocos datos y desbalance; una rejilla pequeña evita sobreajustar la validación. |
+| Semilla global 42 en todo | sin semilla | Hace que los runs se reproduzcan exactamente (verificado, sección 10). |
+| Serialización skops con tipos confiables declarados | pickle | Es el formato seguro usado en el laboratorio del curso; los tipos propios quedan explícitos en el run. |
+
+**Métrica, comparación y selección**
+
+| decisión | alternativa descartada | justificación |
+|---|---|---|
+| AP como métrica principal | accuracy o ROC-AUC | Con 15-28 % de positivos, accuracy y ROC-AUC pueden verse bien aunque se falle en la clase positiva; AP se centra en ella y su línea base es la prevalencia. |
+| F1, recall y precision con umbral 0,5, sin optimizar el umbral | ajustar el umbral en val | La selección se hace con AP, que no depende del umbral; el umbral corresponde al caso de uso y ajustarlo con 20 positivos sobreajustaría. |
+| Banda de empate de 0,01 de AP en val | elegir siempre el máximo exacto | Con 20 positivos, diferencias menores son ruido; dentro de la banda conviene preferir lo más simple y barato. |
+| Orden de complejidad logreg < hgb < rf | ordenar solo por métrica | Refleja interpretabilidad, número de parámetros y costo de servir el modelo. |
+| CV temporal de 4 folds en la búsqueda ampliada | un solo corte de val o más folds | Un único corte con 20 positivos es frágil. Con 3 folds hay pocas réplicas para estimar la variabilidad; con 5 o 6 algún fold queda con 3 o 4 positivos. Con 4, el fold más pequeño conserva 5. |
+| Mejora solo si supera 1 desviación entre folds, fijado antes de buscar | elegir el mayor CV-AP sin más | Una diferencia menor que la variabilidad entre folds no se distingue del azar, y fijarlo antes evita ajustar el criterio al resultado. |
+| Familias de Optuna: SVC, HGB y LogReg | todas las familias | Fueron las tres mejores del barrido; concentrar los 150 trials ahí aprovecha mejor el presupuesto. |
+| TPE con semilla 42, 150 trials, sin pruner | búsqueda aleatoria o con poda | TPE es eficiente en espacios condicionales; cada trial dura segundos, así que podar no ahorra nada, y los folds de distinto tamaño no son comparables entre sí para podar. |
+| Features derivadas probadas solo como ablaciones dentro del pipeline | añadirlas sin comparar | El EDA mostró que la geografía es la señal estable (de ahí la región, el clúster espacial y el target encoding); probarlas una a una mide su aporte sin fuga. |
+| Conservar el RandomForest como modelo seleccionado | adoptar el HGB de Optuna (CV-AP 0,535) | No supera el umbral fijado (ganancia 0,232 < 0,267), es más complejo y su CV es optimista por elegir el máximo de 150 trials. |
+| Test una sola vez para el modelo seleccionado, sin ajustes posteriores | evaluar varias veces o reentrenar tras ver test | Así el test sigue siendo una estimación no sesgada; el control de la alternativa se declara no ciego. |
+| La alternativa se reentrena en train+val y el modelo seleccionado no | reentrenar ambos | El protocolo de la búsqueda es CV sobre train+val, así que su ajuste final usa ese mismo conjunto; reentrenar el seleccionado después de conocer su test sería un ajuste posterior al test. |
+
+**Recuperación, exportación y tracking**
+
+| decisión | alternativa descartada | justificación |
+|---|---|---|
+| Recuperar por alias del Model Registry (`@candidate`) | por `run_id` | El servicio de la semana 2 no cambia de código si se promueve otra versión. |
+| Exportar `model.joblib` y además `mlflow_model/` con `schema.json` | un solo formato | joblib es lo más simple de cargar en FastAPI; el modelo MLflow conserva firma y ejemplos para pyfunc; el esquema documenta tipos y dominios para validar las peticiones. |
+| Ejecutar en el servidor MLflow de Pandora y entregar una copia portátil filtrada | tracking local en `mlruns/` o servidor público | Pandora da un servidor con UI y registro como en el laboratorio; como no es público, el tar con hash permite restaurarlo, y el filtrado deja solo lo del taller. |
+
+## 13. Uso de IA generativa
+
+En la implementación de este taller se utilizó **Hermes Agent** como agente principal de asistencia, con modelos de
+lenguaje de Anthropic (Claude). El agente apoyó la escritura y refactorización del código, la ejecución y
+verificación de los pipelines y del tracking, y la redacción de la documentación y los notebooks. Las decisiones de
+diseño, resumidas con su justificación en la sección 12, y los resultados fueron revisados por el estudiante, que
+los comprende y puede justificarlos. Las cifras de este README salen de los runs registrados en MLflow y de los
+archivos de `reports/`.
