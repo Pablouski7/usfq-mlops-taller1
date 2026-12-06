@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Comprueba un servidor MLflow restaurado desde el paquete de tracking (no necesita Pandora ni reentrena).
 
-Verifica: los dos experimentos y su numero de runs, los runs de la iteracion 1 con firma, ejemplo de
-entrada y artefactos de evaluacion, los aliases del modelo registrado y la paridad de probabilidades entre
-el modelo del registro y el exportado en exports/ (y exports/iter2/).
+Verifica: los dos experimentos y su numero de runs, los runs de la comparacion base con hash, semilla, firma,
+ejemplo de entrada y artefactos de evaluacion, los aliases del modelo registrado y la paridad de probabilidades
+entre el modelo del registro y el exportado en exports/ (y exports/alternativo/).
 
 Uso (desde la raiz del repo): python -m scripts.verify_tracking --tracking-uri http://127.0.0.1:5000
 """
@@ -15,11 +15,11 @@ import numpy as np
 import pandas as pd
 from mlflow import MlflowClient
 
-from src.config import (ALIAS_CANDIDATE, ALIAS_ITER1, ALIAS_ITER2, DATA_SHA256, EXPERIMENT, EXPERIMENT_ITER2,
+from src.config import (ALIAS_ALT, ALIAS_CANDIDATE, DATA_SHA256, EXPERIMENT, EXPERIMENT_SEARCH,
                         INPUT_COLUMNS, REGISTERED_MODEL, ROOT)
 
-EXPECTED_ALIASES = {ALIAS_CANDIDATE: "1", ALIAS_ITER1: "1", ALIAS_ITER2: "2"}
-EXPORT_DIRS = {ALIAS_CANDIDATE: ROOT / "exports", ALIAS_ITER2: ROOT / "exports" / "iter2"}
+EXPECTED_ALIASES = {ALIAS_CANDIDATE: "1", ALIAS_ALT: "2"}
+EXPORT_DIRS = {ALIAS_CANDIDATE: ROOT / "exports", ALIAS_ALT: ROOT / "exports" / "alternativo"}
 
 
 def main():
@@ -29,7 +29,7 @@ def main():
     mlflow.set_tracking_uri(args.tracking_uri)
     client = MlflowClient()
 
-    for name in (EXPERIMENT, EXPERIMENT_ITER2):
+    for name in (EXPERIMENT, EXPERIMENT_SEARCH):
         exp = client.get_experiment_by_name(name)
         assert exp is not None, f"falta el experimento {name}"
         runs = mlflow.search_runs([exp.experiment_id])
@@ -44,7 +44,7 @@ def main():
         assert {"evaluacion/confusion_matrix_val.png", "evaluacion/pr_curve_val.png"} <= arts, arts
         info = mlflow.models.get_model_info(f"runs:/{r.info.run_id}/model")
         assert info.signature is not None and info.saved_input_example_info is not None
-    print(f"{len(train_runs)} runs de iteracion 1 con hash, semilla, firma, input_example y artefactos")
+    print(f"{len(train_runs)} runs de la comparacion base con hash, semilla, firma, input_example y artefactos")
 
     for alias, version in EXPECTED_ALIASES.items():
         mv = client.get_model_version_by_alias(REGISTERED_MODEL, alias)

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Reproduce de punta a punta las iteraciones 1 y 2 en local, con un MLflow SQLite NUEVO y salidas en
+# Reproduce de punta a punta todo el pipeline en local, con un MLflow SQLite NUEVO y salidas en
 # un directorio aparte (no pisa reports/ ni exports/ versionados, que son la evidencia de Pandora).
 # Uso: [N_TRIALS=150] scripts/reproduce_local.sh [DIR_SALIDA]
 set -euo pipefail
@@ -11,16 +11,16 @@ export PYTHONPATH="$ROOT" TALLER1_OUT="$OUT" OPTUNA_DIR="$OUT/optuna" \
        MLFLOW_TRACKING_URI="sqlite:///$OUT/mlflow.db" MLFLOW_DISABLE_AGENT_HINT=1 GIT_PYTHON_REFRESH=quiet
 cd "$OUT"   # los artefactos de MLflow quedan en $OUT/mlruns
 run() { echo "== $*"; "$PY" -m "$@"; }
-# Iteracion 1
+# Etapa 1: datos, comparacion base, test, registro, inferencia y exportacion
 run src.data_quality > /dev/null
 run src.train
 run src.compare_select
 run src.infer
 run src.export
-# Iteracion 2
-run src.sweep_iter2 > "$OUT/sweep_iter2.log"
+# Etapa 2: busqueda ampliada con CV temporal y alternativa registrada
+run src.sweep > "$OUT/sweep.log"
 run src.optimize --families svc,hgb,logreg --n-trials "${N_TRIALS:-150}"
-run src.select_iter2 > "$OUT/select_iter2.log"
+run src.select_search > "$OUT/select_search.log"
 run src.infer --alias optuna-candidate
 run src.export --alias optuna-candidate
 (cd "$ROOT" && "$PY" -m pytest -q)

@@ -17,7 +17,7 @@ md = lambda s: cells.append(nbf.v4.new_markdown_cell(s.strip("\n")))
 code = lambda s: cells.append(nbf.v4.new_code_cell(s.strip("\n")))
 
 md("""
-# Taller 1 MLOps: resumen ejecutable (iteraciones 1 y 2)
+# Taller 1 MLOps: resumen ejecutable
 
 **MMIA 6024 · USFQ · Pablo Herrera.** Clasificación binaria sobre los *Eventos Adversos de la Red Vial Estatal*
 del Ecuador (MIT): estimar si un evento queda registrado con **circulación restringida** (un carril o cerrada)
@@ -40,7 +40,7 @@ que generó los runs está en `src/` (ver README, sección *Reproducir*).
 **Requisito:** un servidor MLflow con el paquete de tracking restaurado (README, *Acceso a MLflow*):
 
 ```bash
-sha256sum -c taller1_tracking_iter1-2_*.tar.gz.sha256 && tar -xzf taller1_tracking_iter1-2_*.tar.gz
+sha256sum -c taller1_tracking_*.tar.gz.sha256 && tar -xzf taller1_tracking_*.tar.gz
 mlflow server --host 127.0.0.1 --port 5000 --workers 1 \\
   --backend-store-uri "sqlite:///$PWD/tracking/mlflow.db" \\
   --serve-artifacts --artifacts-destination "$PWD/tracking/artifacts"
@@ -150,7 +150,7 @@ Medidas contra fuga:
 2. **Todo el preprocesamiento vive dentro del `Pipeline`** y se ajusta solo con train (la celda siguiente lo comprueba
    sobre el pipeline del candidato).
 3. **Test se evalúa una sola vez** (`src/compare_select.py` se niega a repetirlo sin `--force`; `src/train.py` nunca
-   carga test). En la iteración 2 toda la búsqueda usa solo train+val.
+   carga test). La búsqueda ampliada con CV usa solo train+val.
 """)
 
 md("""
@@ -160,7 +160,8 @@ md("""
 numéricas), one-hot con agrupación de categorías infrecuentes (`min_frequency=5`, `handle_unknown`), `log1p` y
 escalado de la distancia, escalado de coordenadas y features de fecha (mes y día de la semana en seno/coseno,
 temporada lluviosa) mediante el transformador propio `DateFeatures`. Algoritmos: LogisticRegression, RandomForest y
-HistGradientBoosting (iteración 1) y además ExtraTrees, SVC, kNN y RF calibrado (iteración 2). Semilla global 42.
+HistGradientBoosting en la comparación base, y además ExtraTrees, SVC, kNN y RF calibrado en la búsqueda ampliada,
+donde se prueban también features derivadas dentro del pipeline. Semilla global 42.
 """)
 
 code("""
@@ -177,23 +178,24 @@ print("provincias aprendidas == provincias de train:", set(ohe.categories_[1]) =
 
 md("""
 **Reproducibilidad.** Reentrenar la configuración candidata con el código actual, los mismos datos y la misma semilla
-debe dar exactamente el modelo registrado en MLflow (el orden de columnas de la iteración 1 se fija con
-`layout="iter1"`):
+debe dar exactamente el modelo registrado en MLflow (el orden de columnas de la comparación base se fija con
+`layout="base"`):
 """)
 
 code("""
 from src.pipeline import CONFIGS, build_pipeline
 name, fam, params = next(c for c in CONFIGS if c[0] == C.BASELINE_NAME)
-refit = build_pipeline(fam, layout="iter1", **params).fit(X_tr, y_tr)
+refit = build_pipeline(fam, layout="base", **params).fit(X_tr, y_tr)
 X_va, _ = xy(parts["val"])
 print("máx. |Δ prob| reentrenado vs registrado (val):", float(np.abs(refit.predict_proba(X_va) - cand.predict_proba(X_va)).max()))
 """)
 
 md("""
-## 5. Tracking en MLflow (iteración 1)
+## 5. Tracking en MLflow
 
-Experimento `taller1-mit-eventos-adversos`: 7 runs de entrenamiento (3 LogisticRegression, 3 RandomForest,
-1 HistGradientBoosting) y 1 run de evaluación en test. Cada run registra nombre, hiperparámetros (`clf__*`),
+Dos experimentos, uno por etapa de la selección: `taller1-mit-eventos-adversos` (comparación base: 7 runs de
+entrenamiento con 3 LogisticRegression, 3 RandomForest y 1 HistGradientBoosting, y el run de evaluación en test) y
+`taller1-optuna` (búsqueda ampliada con CV, sección 7). En la comparación base, cada run registra nombre, hiperparámetros (`clf__*`),
 semilla, hash del dataset, tamaños por partición, versiones, métricas de validación, tiempos de ajuste y predicción,
 tags, artefactos de evaluación (matriz de confusión, curva PR, `classification_report`) y el pipeline completo con
 firma y ejemplo de entrada (serialización skops).
@@ -228,7 +230,7 @@ display(Image(local, width=420))
 """)
 
 md("""
-## 6. Comparación y selección (iteración 1, por API)
+## 6. Comparación base y selección (por API)
 
 **Criterio** (fijado en `src/config.py` y `src/compare_select.py`): (1) máximo `val_average_precision`; (2) se
 consideran empatados los runs a menos de 0,01 de ese máximo (con 20 positivos en val, menos es ruido); (3) dentro de
@@ -259,77 +261,81 @@ for f in ("mlflow_ui_runs_list.png", "mlflow_ui_compare_runs.png", "mlflow_ui_re
 """)
 
 md("""
-## 7. Evaluación única en test reservado (iteración 1)
+## 7. Búsqueda ampliada con CV temporal y decisión final (sin usar test)
+
+Con 20 positivos en val, elegir con un único corte es frágil. Para comprobar si existía un modelo
+significativamente mejor se amplía la búsqueda con **CV temporal de ventana creciente** (4 folds, `src/cv.py`) sobre
+**train+val**, sin tocar test. Criterio fijado antes de buscar: una alternativa solo reemplaza al candidato base si
+`CV-AP(alt) - CV-AP(base) >= max(std_base, std_alt)`. Experimento `taller1-optuna`: candidato base + 10
+configuraciones de barrido + 21 ablaciones de features + 150 trials Optuna (TPE, semilla 42) + run final.
 """)
 
 code("""
-ev = client.search_runs([exp1.experiment_id], "tags.stage = 'test-evaluation'")
-assert len(ev) == 1, "debe existir exactamente una evaluación en test"
-ev = ev[0]
-print("run:", ev.info.run_name, "| modelo evaluado:", ev.data.params["candidate"], "| n_test:", ev.data.params["n_test"])
-display(pd.Series({k: round(v, 3) for k, v in ev.data.metrics.items() if k.startswith("test_")}).to_frame("test"))
-display(Image(mlflow.artifacts.download_artifacts(run_id=ev.info.run_id,
-                                                  artifact_path="evaluacion/confusion_matrix_test.png"), width=360))
-""")
-
-md("""
-**Lectura honesta.** En test el AP (0,249) no supera la prevalencia (0,278) y el ROC-AUC es 0,43: el modelo no
-generaliza. Causas probables: pocos datos (273 filas y 41 positivos en train), cambio de prevalencia (15 % en train,
-28 % en test; chi-cuadrado p=0,008 en el EDA), cambio de composición (más derrumbes, provincias nuevas) y una capa
-que admite edición pública. No se ajustó nada después de ver test. El taller evalúa el proceso, no la precisión.
-""")
-
-md("""
-## 8. Iteración 2: alternativas y Optuna (sin volver a elegir con test)
-
-Como el test ya se había observado, toda búsqueda usa **solo train+val** con **CV temporal de ventana creciente**
-(4 folds, `src/cv.py`). Criterio fijado antes de buscar: un candidato solo mejora al baseline v1 si
-`CV-AP(cand) - CV-AP(base) >= max(std_base, std_cand)`; si no, se conserva el v1 y el alias `candidate` no se mueve.
-Experimento `taller1-optuna`: baseline + 10 configuraciones de barrido + 21 ablaciones de features + 150 trials
-Optuna (TPE, semilla 42) + run final.
-""")
-
-code("""
-exp2 = client.get_experiment_by_name(C.EXPERIMENT_ITER2)
+exp2 = client.get_experiment_by_name(C.EXPERIMENT_SEARCH)
 r2 = mlflow.search_runs([exp2.experiment_id])
-print("runs en", C.EXPERIMENT_ITER2, ":", len(r2))
+print("runs en", C.EXPERIMENT_SEARCH, ":", len(r2))
 display(r2["tags.stage"].value_counts().rename("runs").to_frame())
 cv = r2[r2["tags.stage"].isin(["baseline", "sweep", "ablation", "optuna-trial"])]
 best = (cv.sort_values("metrics.cv_ap_mean", ascending=False).groupby("params.model_family").head(1)
           [["tags.mlflow.runName", "tags.stage", "params.model_family", "metrics.cv_ap_mean", "metrics.cv_ap_std",
             "metrics.cv_roc_auc_mean", "metrics.cv_brier_mean", "metrics.cv_time_s"]])
 base = cv[cv["tags.mlflow.runName"] == C.BASELINE_NAME].iloc[0]
-display(Markdown(f"**Baseline v1 con la misma CV:** CV-AP {base['metrics.cv_ap_mean']:.3f} ± {base['metrics.cv_ap_std']:.3f}"))
+display(Markdown(f"**Candidato base con la misma CV:** CV-AP {base['metrics.cv_ap_mean']:.3f} ± {base['metrics.cv_ap_std']:.3f}"))
 display(best.rename(columns=lambda c: c.split(".", 1)[-1]).round(3).reset_index(drop=True))
 """)
 
 code("""
-from src.select_iter2 import decide
+from src.select_search import decide
 fold = lambda r: {f"cv_ap_fold{i}": r[f"metrics.cv_ap_fold{i}"] for i in range(1, 5)}
 top = cv.sort_values(["metrics.cv_ap_mean", "metrics.cv_ap_std"], ascending=[False, True]).iloc[0]
 d = decide({"cv_ap_mean": base["metrics.cv_ap_mean"], "cv_ap_std": base["metrics.cv_ap_std"], **fold(base)},
            {"cv_ap_mean": top["metrics.cv_ap_mean"], "cv_ap_std": top["metrics.cv_ap_std"], **fold(top)})
 print("mejor CV-AP:", top["tags.mlflow.runName"], round(top["metrics.cv_ap_mean"], 3), "±", round(top["metrics.cv_ap_std"], 3))
 print(f"ganancia {d['gain']:.3f} | umbral {d['threshold']:.3f} | mejora en {d['folds_better']}/4 folds | significativa: {d['significant']}")
-for alias in (C.ALIAS_CANDIDATE, C.ALIAS_ITER1, C.ALIAS_ITER2):
+for alias in (C.ALIAS_CANDIDATE, C.ALIAS_ALT):
     mv = client.get_model_version_by_alias(C.REGISTERED_MODEL, alias)
     print(f"{C.REGISTERED_MODEL}@{alias} -> v{mv.version} (run {mv.run_id[:8]})")
-fin = client.search_runs([exp2.experiment_id], "tags.stage = 'final-candidate'")[0]
-print("test de v2 (ya observado en iter 1; optimista/no ciego):",
-      {k: round(v, 3) for k, v in fin.data.metrics.items() if k.endswith("_observed")})
 """)
 
 code("""
-for f in ("iter2_cv_comparison.png", "iter2_ap_por_fold.png", "optuna_history.png"):
+for f in ("search_cv_comparison.png", "search_ap_por_fold.png", "optuna_history.png"):
     display(Image(ROOT / "reports" / "figures" / f, width=650))
 """)
 
 md("""
-**Decisión.** El mejor CV-AP (trial 145, HGB con features nuevas) gana 0,23 al baseline, pero su desviación entre
-folds (0,27) es mayor que la ganancia: **sin mejora significativa**. `candidate` sigue en v1 (RF) y el HGB queda como
-v2 con alias `optuna-candidate`. El test de v2 (AP 0,241) confirma que no hay mejora real; el desfase entre CV (0,53)
-y test es el esperable al elegir el máximo de 150 trials sobre folds con 5 a 17 positivos. Se prefiere además el
-modelo más simple y ya evaluado a ciegas.
+**Decisión final.** El mejor CV-AP (trial 145, HGB con features derivadas) gana 0,23 al candidato base, pero su
+desviación entre folds (0,27) es mayor que la ganancia: **sin mejora significativa**. El modelo seleccionado sigue
+siendo el RandomForest (v1, alias `candidate`): más simple y con la misma evidencia. El HGB queda registrado como
+mejor alternativa (v2, alias `optuna-candidate`). El CV-AP de 0,53 es optimista: es el máximo de 150 trials sobre
+folds con 5 a 17 positivos.
+""")
+
+md("""
+## 8. Evaluación en test reservado
+""")
+
+code("""
+ev = client.search_runs([exp1.experiment_id], "tags.stage = 'test-evaluation'")
+assert len(ev) == 1, "debe existir exactamente una evaluación en test del modelo seleccionado"
+ev = ev[0]
+print("run:", ev.info.run_name, "| modelo evaluado:", ev.data.params["candidate"], "| n_test:", ev.data.params["n_test"])
+display(pd.Series({k: round(v, 3) for k, v in ev.data.metrics.items() if k.startswith("test_")}).to_frame("test"))
+display(Image(mlflow.artifacts.download_artifacts(run_id=ev.info.run_id,
+                                                  artifact_path="evaluacion/confusion_matrix_test.png"), width=360))
+fin = client.search_runs([exp2.experiment_id], "tags.stage = 'final-candidate'")[0]
+print("control no ciego de la alternativa (v2):",
+      {k.replace("_observed", ""): round(v, 3) for k, v in fin.data.metrics.items() if k.endswith("_observed")})
+""")
+
+md("""
+**Lectura.** En test el AP del modelo seleccionado (0,249) no supera la prevalencia (0,278) y el ROC-AUC es 0,43: el
+modelo no generaliza. Causas probables: pocos datos (273 filas y 41 positivos en train), cambio de prevalencia (15 % en
+train, 28 % en test; chi-cuadrado p=0,008 en el EDA), cambio de composición (más derrumbes, provincias nuevas) y una
+capa que admite edición pública. No se ajustó nada después de ver test.
+
+**Orden y transparencia.** El test del modelo seleccionado se calculó al cerrar la comparación base, antes de la
+búsqueda ampliada; por eso esa búsqueda usa solo train+val con un criterio fijado de antemano, y el test de la
+alternativa (AP 0,241) se reporta como control no ciego, sin participar en la decisión. Tampoco supera al azar.
 """)
 
 md("""
@@ -365,8 +371,8 @@ md("""
 
 - El pipeline es reproducible (semilla, hash, versiones fijadas, preprocesamiento dentro del `Pipeline`, pruebas) y
   trazable de punta a punta en MLflow: 7 + 185 runs, modelo registrado con aliases y exportación para FastAPI.
-- El modelo **no es útil en producción**: no supera al azar en test. La conclusión se sostiene en las dos
-  iteraciones; la búsqueda más amplia mejora la CV pero no el test.
+- El modelo **no es útil en producción**: no supera al azar en test. La búsqueda ampliada mejora la CV pero no de
+  forma significativa, y su mejor alternativa tampoco supera al azar en test.
 - Limitaciones de datos: capa viva y editable públicamente, cargas retroactivas, 33 fechas anteriores a 2020,
   24 filas con posible duplicado no eliminadas, umbral 0,5 sin optimizar.
 - Siguiente paso (semana 2): servir `exports/` (pipeline + `schema.json` + `features.py`) con FastAPI.

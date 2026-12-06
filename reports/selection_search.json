@@ -4,7 +4,7 @@
   "candidate_cv_run_id": "b00b44637c00490ca1cee0cac2e2abb7",
   "final_run_id": "1aa6630d8a294838b044722adf2d9d06",
   "model_version": "2",
-  "iter1_version": "1",
+  "base_version": "1",
   "spec": {
     "family": "hgb",
     "params": {
@@ -70,5 +70,5 @@
     "test_brier_observed": 0.27445731282577307,
     "test_prevalence_observed": 0.27835051546391754
   },
-  "test_note": "test ya observado en iteracion 1; no se ajusto nada despues"
+  "test_note": "control no ciego (el test del candidato base ya se conocia); no se ajusto nada despues"
 }

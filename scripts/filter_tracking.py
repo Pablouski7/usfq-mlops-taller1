@@ -3,7 +3,7 @@
 
 El servidor MLflow de Pandora es compartido (tiene un experimento de prueba de infraestructura y otros
 trabajos). Este script trabaja sobre una COPIA ya extraida (`<dir>/mlflow.db` + `<dir>/artifacts/`):
-borra los experimentos y modelos registrados ajenos, los purga con `mlflow gc` y compacta la BD.
+borra los experimentos y modelos registrados ajenos (y un alias redundante), los purga con `mlflow gc` y compacta la BD.
 
 Uso: python -m scripts.filter_tracking <dir_tracking>
 """
@@ -21,6 +21,7 @@ from mlflow import MlflowClient
 
 KEEP_EXPERIMENTS = {"Default", "taller1-mit-eventos-adversos", "taller1-optuna"}
 KEEP_MODELS = {"mit-circulacion-restringida"}
+DROP_ALIASES = {("mit-circulacion-restringida", "iter1")}   # redundante: apuntaba a la misma version que candidate
 
 
 def free_port() -> int:
@@ -53,6 +54,11 @@ def main():
         for rm in client.search_registered_models():
             if rm.name not in KEEP_MODELS:
                 client.delete_registered_model(rm.name); print("modelo eliminado:", rm.name)
+        for name, alias in DROP_ALIASES:
+            try:
+                client.delete_registered_model_alias(name, alias); print("alias eliminado:", f"{name}@{alias}")
+            except Exception:
+                pass
         drop = [e for e in client.search_experiments(view_type=3) if e.name not in KEEP_EXPERIMENTS]
         for e in drop:
             if e.lifecycle_stage == "active":

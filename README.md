@@ -7,7 +7,7 @@ estimar si el registro indica **circulación restringida** (`HABILITADA UN CARRI
 
 **Uso previsto y límites.** Es un ejercicio de MLOps (tracking, comparación, registro, recuperación y exportación).
 Estima el estado de circulación *registrado*; no pronostica cierres de vías ni es una herramienta operativa. El
-desempeño en test es pobre (sección 6) y no debe usarse para decisiones reales.
+desempeño en test es pobre (sección 8) y no debe usarse para decisiones reales.
 
 **Empieza por aquí:** [`notebooks/00_Resumen_Taller1.ipynb`](notebooks/00_Resumen_Taller1.ipynb) recorre toda la
 entrega en el orden de la rúbrica. Está ejecutado contra el tracking restaurado y no reentrena ni escribe archivos.
@@ -18,18 +18,23 @@ entrega en el orden de la rúbrica. Está ejecutado contra el tracking restaurad
 |---|---|
 | Problema y calidad de datos (10) | secciones 1-2, `reports/data_quality.json`, `notebooks/01_EDA.ipynb` |
 | Preparación y prevención de fuga (15) | sección 3, `src/data.py`, `src/config.py` (`FORBIDDEN_COLUMNS`), `tests/` |
-| Pipeline reproducible (20) | sección 4, `src/pipeline.py`, `src/features.py`, `requirements*.txt`, sección 9 |
-| Tracking MLflow completo (25) | sección 5, paquete de tracking (sección 8), `scripts/verify_tracking.py` |
-| Comparación y selección (15) | secciones 6-7, `reports/runs_comparison.md`, `reports/iter2_comparison.md`, capturas de la UI |
-| Recuperación e inferencia (10) | sección 8, `src/infer.py`, `reports/inference_example.json`, `exports/` |
+| Pipeline reproducible (20) | sección 4, `src/pipeline.py`, `src/features.py`, `requirements*.txt`, sección 10 |
+| Tracking MLflow completo (25) | sección 5, paquete de tracking (sección 9), `scripts/verify_tracking.py` |
+| Comparación y selección (15) | secciones 6-8, `reports/runs_comparison.md`, `reports/search_comparison.md`, capturas de la UI |
+| Recuperación e inferencia (10) | sección 9, `src/infer.py`, `reports/inference_example.json`, `exports/` |
 | Documentación y repositorio (5) | este README, `notebooks/00_Resumen_Taller1.ipynb` |
+
+**Flujo en una línea:** datos saneados con hash → partición temporal → pipeline sklearn → comparación base de
+7 runs en validación → búsqueda ampliada con CV temporal (barrido, ablación de features y Optuna) para comprobar si
+había algo significativamente mejor → decisión final (`candidate`) → evaluación en test → recuperación desde el
+Model Registry y exportación para FastAPI.
 
 ## 1. Problema, fuente y licencia
 
-- **Métrica principal: `average_precision` (AP, área bajo la curva precisión-recall) en validación.** El objetivo
-  está desbalanceado (15-28 % de positivos según la partición): accuracy y ROC-AUC pueden verse bien aunque el
-  modelo falle en la clase minoritaria; AP se centra en la clase positiva y su línea base es la prevalencia. Se
-  registran además ROC-AUC, F1, recall y precision (umbral 0,5), Brier y la prevalencia.
+- **Métrica principal: `average_precision` (AP, área bajo la curva precisión-recall).** El objetivo está
+  desbalanceado (15-28 % de positivos según la partición): accuracy y ROC-AUC pueden verse bien aunque el modelo
+  falle en la clase minoritaria; AP se centra en la clase positiva y su línea base es la prevalencia. Se registran
+  además ROC-AUC, F1, recall y precision (umbral 0,5), Brier y la prevalencia.
 - **Fuente:** capa ArcGIS «Eventos Adversos»,
   https://services6.arcgis.com/7VeuPjsMUY1CwfEq/arcgis/rest/services/Eventos_Adversos/FeatureServer/0
   (ítem `ee838fd5d8fc4e17a8152b3f1c8bd079`, organización «Ministerio de Infraestructura y Transporte», acceso público).
@@ -50,7 +55,7 @@ entrega en el orden de la rúbrica. Está ejecutado contra el tracking restaurad
 
 `data/raw/mit_eventos_adversos_20261205.csv` (generado por `src/prepare_data.py` desde el JSON privado): 487 filas
 (488 crudas menos 1 duplicado exacto), **SHA-256 `a5739cdb39f44dad2de9035e45b9af8a4120bfcef489331e3514c990680b7984`**.
-El mismo hash está en `src/config.py` (`DATA_SHA256`), en el parámetro `data_sha256` de cada run y en
+El mismo hash está en `src/config.py` (`DATA_SHA256`), en el parámetro `data_sha256` de los runs y en
 `exports/metadata.json`; `tests/test_entrega.py` lo comprueba.
 
 | columna | tipo | rol |
@@ -98,9 +103,10 @@ mezclaría pasado y futuro y sobrestimaría el desempeño):
   `observaciones` y `CreationDate*`/`EditDate*` (fechas de captura o edición, no del evento). La lista está en
   `FORBIDDEN_COLUMNS` y las pruebas verifican que no esté en el CSV ni en la entrada del modelo.
 - Imputación, codificación, escalado y features de fecha viven dentro de un `sklearn.Pipeline` que se **ajusta solo
-  con train** (`tests/test_pipeline.py` comprueba que la mediana y las categorías aprendidas son las de train).
-- Val sirve para elegir; **test se evalúa una sola vez** (`src/compare_select.py` se niega a repetirlo sin
-  `--force`; `src/train.py` nunca carga test). En la iteración 2 toda búsqueda usa solo train+val.
+  con los datos de entrenamiento** de cada ajuste (`tests/test_pipeline.py` comprueba que la mediana y las
+  categorías aprendidas son las de train; en la CV, cada fold reajusta el pipeline completo).
+- Validación y CV sirven para elegir; **test no interviene en ninguna selección**. `src/train.py` y la búsqueda con
+  CV nunca cargan test, y los scripts que lo usan se niegan a repetir la evaluación sin `--force`.
 - Solape de tramos: 0 filas de val y 1 de test comparten tramo con train.
 
 ## 4. Pipeline (`src/pipeline.py`, `src/features.py`)
@@ -108,28 +114,40 @@ mezclaría pasado y futuro y sobrestimaría el desempeño):
 `ColumnTransformer` con: categóricas → imputación constante `OTRO` + one-hot (`min_frequency=5`,
 `handle_unknown="infrequent_if_exist"`); distancia → mediana con indicador de faltante + `log1p` + escalado;
 coordenadas → mediana con indicador + escalado; fecha → `DateFeatures` (mes y día de la semana en seno/coseno,
-temporada lluviosa; no usa el año para no extrapolar). Algoritmos: LogisticRegression, RandomForest y
-HistGradientBoosting (iteración 1); ExtraTrees, SVC, kNN y RandomForest calibrado (iteración 2). Semilla global 42.
+temporada lluviosa; no usa el año para no extrapolar). En la búsqueda ampliada se añaden, también dentro del
+pipeline, features derivadas opcionales: macro-categoría del tipo de evento, región, interacción
+macro x temporada, bins de distancia, clúster espacial KMeans y `TargetEncoder` con cross-fitting.
 
-El orden de los bloques de columnas se fija con `layout`: `iter1` (cat, dist, coords, fecha) para los runs de la
-iteración 1 e `iter2` para los de la iteración 2. El orden importa en RandomForest (submuestreo de features), y
-`tests/test_entrega.py` comprueba que reentrenar el candidato con el código actual reproduce exactamente
-(tolerancia 1e-12) las probabilidades del modelo v1 exportado.
+Algoritmos evaluados: LogisticRegression (L1, L2, elasticnet), RandomForest, ExtraTrees, HistGradientBoosting, SVC,
+kNN y RandomForest calibrado. Semilla global 42.
 
-## 5. Tracking en MLflow (`src/train.py`)
+El orden de los bloques de columnas se fija con `layout`: `base` (cat, dist, coords, fecha) en la comparación base y
+`cv` en la búsqueda ampliada. El orden importa en RandomForest (submuestreo de features), y `tests/test_entrega.py`
+comprueba que reentrenar el modelo seleccionado con el código actual reproduce exactamente (tolerancia 1e-12) las
+probabilidades del modelo exportado.
 
-- Experimento `taller1-mit-eventos-adversos`: **7 runs de entrenamiento** (3 LogisticRegression, 3 RandomForest,
-  1 HistGradientBoosting) y 1 run de evaluación en test.
-- Cada run registra: nombre; parámetros (hiperparámetros `clf__*`, `seed`, `data_sha256`, tamaños y positivos por
-  partición, versiones de Python y scikit-learn, `complexity_rank`); métricas de validación (`val_*`) y tiempos
-  (`fit_time_s`, `predict_time_s`); tags (dataset, autor, curso, partición, `stage`, familia, métrica principal);
-  artefactos de evaluación (matriz de confusión, curva PR y `classification_report` JSON); y el pipeline completo
+## 5. Tracking en MLflow
+
+Dos experimentos, uno por etapa de la selección:
+
+- `taller1-mit-eventos-adversos` (comparación base, `src/train.py`): **7 runs de entrenamiento** (3
+  LogisticRegression, 3 RandomForest, 1 HistGradientBoosting) y el run de evaluación en test. Cada run registra:
+  nombre; parámetros (hiperparámetros `clf__*`, `seed`, `data_sha256`, tamaños y positivos por partición, versiones
+  de Python y scikit-learn, `complexity_rank`); métricas de validación (`val_*`) y tiempos (`fit_time_s`,
+  `predict_time_s`); tags (dataset, autor, curso, partición, `stage`, familia, métrica principal); artefactos de
+  evaluación (matriz de confusión, curva PR y `classification_report` JSON); y el pipeline completo
   (`mlflow.sklearn.log_model`, serialización **skops** como en el laboratorio del curso, con `signature` e
   `input_example`). skops exige declarar como confiables los tipos propios (`src.features.*`, `numpy.dtype`); se
   calculan con `skops.io.get_untrusted_types` y se guardan en el parámetro `skops_trusted_types`.
-- Iteración 2: experimento `taller1-optuna` con 185 runs (sección 7).
+- `taller1-optuna` (búsqueda ampliada, `src/sweep.py`, `src/optimize.py`, `src/select_search.py`): 185 runs con
+  métricas por fold (`cv_ap_fold1..4`), media y desviación, hiperparámetros y flags de features (`feat__*`); los
+  runs llevan el tag `iteration=2` (etapa 2). El run final guarda el modelo con firma y ejemplo, artefactos de
+  evaluación y figuras.
 
-## 6. Comparación, selección y test (`src/compare_select.py`)
+Los runs registrados conservan como `mlflow.source.name` los nombres de script con que se ejecutaron en Pandora
+(`sweep_iter2.py` y `select_iter2.py`, hoy `src/sweep.py` y `src/select_search.py`).
+
+## 6. Comparación base (validación simple, `src/compare_select.py`)
 
 Comparación por API con `mlflow.search_runs` ([`reports/runs_comparison.md`](reports/runs_comparison.md)) y en la UI
 (`reports/figures/mlflow_ui_runs_list.png`, `mlflow_ui_compare_runs.png`, `mlflow_ui_registered_model.png`):
@@ -150,21 +168,15 @@ Prevalencia en val: 0,171 (AP de un clasificador al azar).
 ese máximo (con 20 positivos en val, menos que eso es ruido); (3) dentro de esa banda, el de menor complejidad
 (logreg < hgb < rf) y luego el de menor `fit_time_s` (costo). **Resultado: `rf-n200-d5-balanced`**, sin empates en la
 banda. Desempeño: mejor AP y recall alto. Complejidad: 200 árboles de profundidad 5, más regularizado que el RF sin
-límite (que tiene recall 0,15). Costo: 0,7 s de ajuste y 0,05 s de predicción, irrelevante a esta escala.
+límite (que tiene recall 0,15). Costo: 0,7 s de ajuste y 0,05 s de predicción, irrelevante a esta escala. Se
+registra como `mit-circulacion-restringida` **versión 1**.
 
-**Evaluación única en test** (run `evaluacion-test-rf-n200-d5-balanced`): AP 0,249 (prevalencia 0,278, es decir
-**no mejora al azar**), ROC-AUC 0,432, F1 0,146, recall 0,111, precision 0,214, Brier 0,238. Con 273 filas de
-entrenamiento, 41 positivos y un cambio de prevalencia y de composición, el modelo no generaliza; el ejercicio
-demuestra el proceso reproducible, no un modelo útil. No se reentrenó ni se ajustó nada tras ver test.
+## 7. Búsqueda ampliada con CV temporal y decisión final (`src/cv.py`, `src/sweep.py`, `src/optimize.py`, `src/select_search.py`)
 
-El candidato se registra como `mit-circulacion-restringida` **versión 1, alias `candidate`**.
-
-## 7. Iteración 2: alternativas y Optuna (`src/cv.py`, `src/sweep_iter2.py`, `src/optimize.py`, `src/select_iter2.py`)
-
-**Regla metodológica.** El test ya se había observado en la iteración 1, así que toda búsqueda y selección usa **solo
-train+val (fechas <= 2026-06-30)**. Con 20 positivos en val, optimizar contra un único val sobreajusta; por eso se
-usa **validación cruzada temporal de ventana creciente** (`TimeSeriesSplit(4)` con fronteras corridas hasta un cambio
-de fecha, para que train sea estrictamente anterior a cada fold; `tests/test_cv_iter2.py` lo verifica):
+Con 20 positivos en val, elegir con un único corte es frágil. Para comprobar si existía un modelo
+significativamente mejor, la búsqueda se amplía con **validación cruzada temporal de ventana creciente** sobre
+**train+val (fechas <= 2026-06-30)**, sin tocar test (`TimeSeriesSplit(4)` con fronteras corridas hasta un cambio de
+fecha, para que train sea estrictamente anterior a cada fold; `tests/test_cv.py` lo verifica):
 
 | fold | train (filas) | validación | filas | positivos |
 |---|---|---|---|---|
@@ -174,20 +186,17 @@ de fecha, para que train sea estrictamente anterior a cada fold; `tests/test_cv_
 | 4 | 313 | 2026-03-04..2026-06-09 | 77 | 17 |
 
 **Criterio fijado antes de buscar** (`src/config.py`): gana el mayor CV-AP medio; solo es mejora real si
-`CV-AP(cand) - CV-AP(base) >= 1 x max(std_base, std_cand)`. Si no, «sin mejora significativa»: se conserva el v1 y
-el alias `candidate` no se mueve. El candidato se reentrena en train+val y se evalúa **una vez** en test, etiquetado
-como estimación optimista/no ciega.
+`CV-AP(alternativa) - CV-AP(candidato base) >= 1 x max(std_base, std_alternativa)`. Si no, «sin mejora
+significativa» y se conserva el modelo más simple ya seleccionado.
 
-Qué se hizo (experimento `taller1-optuna`, tag `iteration=2`, 185 runs): barrido de 11 configuraciones (baseline
-incluido) de LogisticRegression L1/L2/elasticnet, RandomForest, ExtraTrees, HistGradientBoosting, SVC, kNN y RF
-calibrado; 21 ablaciones de features dentro del pipeline (macro-categoría del tipo, región, interacción
-macro x temporada, bins de distancia, clúster espacial KMeans ajustado en cada fold, `TargetEncoder` con
-cross-fitting); y un estudio Optuna de 150 trials (`TPESampler(seed=42)`, sin pruner) sobre SVC, HGB y LogReg con
-flags de features. Cada trial es un run hijo; el run padre guarda historial, importancias y mejor especificación.
+Qué se evaluó (185 runs): barrido de 11 configuraciones (candidato base incluido) de LogisticRegression
+L1/L2/elasticnet, RandomForest, ExtraTrees, HistGradientBoosting, SVC, kNN y RF calibrado; 21 ablaciones de features;
+y un estudio Optuna de 150 trials (`TPESampler(seed=42)`, sin pruner) sobre SVC, HGB y LogReg con flags de features.
+Cada trial es un run hijo; el run padre guarda historial, importancias y mejor especificación.
 
 | modelo | CV-AP | CV ROC-AUC | CV Brier |
 |---|---|---|---|
-| baseline v1 `rf-n200-d5-balanced` | 0,303 ± 0,107 | 0,669 | 0,165 |
+| candidato base `rf-n200-d5-balanced` | 0,303 ± 0,107 | 0,669 | 0,165 |
 | barrido: SVC rbf C=1 balanced | 0,422 ± 0,157 | 0,702 | 0,124 |
 | barrido: HGB (lr 0,05, depth 3) | 0,351 ± 0,059 | 0,687 | 0,171 |
 | barrido: LogReg L2 C=1 balanced | 0,347 ± 0,143 | 0,637 | 0,201 |
@@ -195,29 +204,41 @@ flags de features. Cada trial es un run hijo; el run padre guarda historial, imp
 | Optuna mejor SVC (trial 36) | 0,521 ± 0,115 | 0,794 | 0,113 |
 | Optuna mejor HGB (trial 145) | **0,535 ± 0,267** | 0,769 | 0,135 |
 
-Detalle en [`reports/iter2_comparison.md`](reports/iter2_comparison.md), `reports/optuna_summary.json` y
-`reports/figures/iter2_*.png`, `optuna_*.png`.
+Detalle en [`reports/search_comparison.md`](reports/search_comparison.md), `reports/optuna_summary.json` y
+`reports/figures/search_*.png`, `optuna_*.png`.
 
-**Decisión:** el trial 145 (HGB con macro, interacción, bins, clúster y target encoding) gana 0,232 al baseline y
-mejora en 3 de 4 folds, pero el umbral es 0,267 (su propia desviación entre folds): **sin mejora significativa**.
-`candidate` se queda en v1; el HGB queda como **v2 con alias `optuna-candidate`** (v1 recibe además el alias
-`iter1`). Test de v2 (ya observado; no ciego): AP 0,241, ROC-AUC 0,404, Brier 0,274; igual que v1, no supera al azar.
+**Decisión final:** el trial 145 (HGB con macro, interacción, bins, clúster y target encoding) gana 0,232 al
+candidato base y mejora en 3 de 4 folds, pero el umbral es 0,267 (su propia desviación entre folds): **sin mejora
+significativa**. El modelo seleccionado es `rf-n200-d5-balanced` (**v1, alias `candidate`**); el HGB queda
+registrado como mejor alternativa (**v2, alias `optuna-candidate`**) y exportado aparte.
 
 **Lectura.** (a) El CV-AP de Optuna es optimista: es el máximo de 150 trials sobre 4 folds con 5 a 17 positivos.
-(b) El test no confirma ninguna mejora; el desfase CV-test (0,53 frente a 0,24) es el esperable al sobreajustar la
-búsqueda con un cambio de prevalencia. (c) Observación posterior, no usada para decidir: el mejor SVC está dentro del
-ruido del HGB y sí superaría el umbral con su propia desviación; el criterio fijado elige por media máxima y no se
-cambió. (d) El baseline de esta CV se ajustó con el orden de columnas `iter2`: es la misma configuración que v1, pero
-no árbol por árbol el mismo modelo.
+(b) El desfase entre CV y test de la alternativa (0,53 frente a 0,24) es el esperable al sobreajustar la búsqueda
+con un cambio de prevalencia. (c) Observación posterior, no usada para decidir: el mejor SVC está dentro del ruido
+del HGB y sí superaría el umbral con su propia desviación; el criterio fijado elige por media máxima y no se
+cambió. (d) El candidato base se reajustó en la CV con el orden de columnas `cv`: es la misma configuración, pero no
+árbol por árbol el mismo modelo.
 
-## 8. Recuperación, inferencia y exportación
+## 8. Evaluación en test reservado
+
+**Modelo seleccionado** (run `evaluacion-test-rf-n200-d5-balanced`, una sola evaluación): AP 0,249 (prevalencia
+0,278, es decir **no mejora al azar**), ROC-AUC 0,432, F1 0,146, recall 0,111, precision 0,214, Brier 0,238. Con 273
+filas de entrenamiento, 41 positivos y un cambio de prevalencia y de composición, el modelo no generaliza; el
+ejercicio demuestra el proceso reproducible, no un modelo útil. No se ajustó nada tras ver test.
+
+**Orden y transparencia.** El test del modelo seleccionado se calculó al cerrar la comparación base, antes de la
+búsqueda ampliada. Por eso la búsqueda usa solo train+val con un criterio fijado de antemano, y la evaluación en test
+de la mejor alternativa (v2, reentrenada en train+val: AP 0,241, ROC-AUC 0,404, Brier 0,274) se reporta como
+**control no ciego**, sin participar en la decisión. Tampoco supera al azar.
+
+## 9. Recuperación, inferencia y exportación
 
 - **Recuperación** (`src/infer.py`): carga `models:/mit-circulacion-restringida@candidate` sin reentrenar, predice
   5 registros nuevos ficticios pero plausibles (incluye un tipo de evento no visto y coordenadas faltantes) por
   `mlflow.sklearn` y por la interfaz genérica `pyfunc`, y guarda `reports/inference_example.json`
-  (`--alias optuna-candidate` para v2).
-- **Exportación para FastAPI** (`src/export.py`, carpeta `exports/`; v2 en `exports/iter2/`): `model.joblib`
-  (pipeline completo), `mlflow_model/` (modelo MLflow descargado del registro, con firma y ejemplos),
+  (`--alias optuna-candidate` para la alternativa).
+- **Exportación para FastAPI** (`src/export.py`, carpeta `exports/`; la alternativa en `exports/alternativo/`):
+  `model.joblib` (pipeline completo), `mlflow_model/` (modelo MLflow descargado del registro, con firma y ejemplos),
   `schema.json` (columnas, tipos, nulabilidad y dominios vistos en train), `metadata.json` y `model_metadata.json`
   (URI, versión, run, hash, semilla, hiperparámetros, métricas, versiones de librerías), `input_example.json`,
   `experiment_comparison.csv` y `features.py` (necesario para deserializar `DateFeatures` y `log1p_nonneg`).
@@ -227,15 +248,15 @@ no árbol por árbol el mismo modelo.
 
 Los runs se ejecutaron en el servicio MLflow del stack `~/Projects/usfq-mlops` en Pandora, un servidor privado (UI
 en `127.0.0.1:15000` mediante túnel SSH; dentro del contenedor `lab`, `MLFLOW_TRACKING_URI=http://mlflow:5000`).
-Como no es público, la entrega incluye una **copia portátil**: `taller1_tracking_iter1-2_<fecha>.tar.gz`, adjunta a
-la entrega y no versionada en git. Contiene la BD SQLite, los artefactos de los dos experimentos y la BD del estudio
-Optuna (`tracking/optuna_study_iter2.db`). Se genera con `scripts/export_tracking.sh`, que hace una copia consistente
-con `sqlite3 .backup` y elimina los experimentos ajenos al taller con `scripts/filter_tracking.py`. No contiene datos
-personales: solo se entrenó con el CSV saneado.
+Como no es público, la entrega incluye una **copia portátil**: `taller1_tracking_<fecha>.tar.gz`, adjunta a la
+entrega y no versionada en git. Contiene la BD SQLite, los artefactos de los dos experimentos y la BD del estudio
+Optuna (`tracking/optuna_study.db`). Se genera con `scripts/export_tracking.sh`, que hace una copia consistente con
+`sqlite3 .backup` y, con `scripts/filter_tracking.py`, elimina los experimentos ajenos al taller del servidor
+compartido y un alias redundante. No contiene datos personales: solo se entrenó con el CSV saneado.
 
 ```bash
-sha256sum -c taller1_tracking_iter1-2_*.tar.gz.sha256
-tar -xzf taller1_tracking_iter1-2_*.tar.gz
+sha256sum -c taller1_tracking_*.tar.gz.sha256
+tar -xzf taller1_tracking_*.tar.gz
 mlflow server --host 127.0.0.1 --port 5000 --workers 1 \
   --backend-store-uri "sqlite:///$PWD/tracking/mlflow.db" \
   --serve-artifacts --artifacts-destination "$PWD/tracking/artifacts"
@@ -243,11 +264,11 @@ mlflow server --host 127.0.0.1 --port 5000 --workers 1 \
 PYTHONPATH=. python -m scripts.verify_tracking --tracking-uri http://127.0.0.1:5000
 ```
 
-`verify_tracking` comprueba los dos experimentos, que los 7 runs tengan hash, semilla, firma, ejemplo de entrada y
-artefactos, los aliases (`candidate` e `iter1` → v1, `optuna-candidate` → v2) y la paridad de probabilidades entre
-el modelo del registro y el exportado en `exports/` y `exports/iter2/`.
+`verify_tracking` comprueba los dos experimentos, que los 7 runs base tengan hash, semilla, firma, ejemplo de entrada
+y artefactos, los aliases (`candidate` → v1, `optuna-candidate` → v2) y la paridad de probabilidades entre el modelo
+del registro y el exportado en `exports/` y `exports/alternativo/`.
 
-## 9. Reproducir
+## 10. Reproducir
 
 Entorno: Python 3.12. `requirements.txt` fija las versiones del contenedor `lab` de Pandora (Python 3.12.16) y
 `requirements-dev.txt` añade pruebas y notebooks.
@@ -264,13 +285,13 @@ evidencia versionada en `reports/` y `exports/`:
 scripts/reproduce_local.sh /ruta/salida             # N_TRIALS=150 por defecto; N_TRIALS=20 para una prueba rápida
 ```
 
-Ejecuta `src.data_quality`, `src.train`, `src.compare_select`, `src.infer`, `src.export`, `src.sweep_iter2`,
-`src.optimize`, `src.select_iter2`, `src.infer --alias optuna-candidate`, `src.export --alias optuna-candidate` y
-`pytest`, con `MLFLOW_TRACKING_URI=sqlite:///...`, `TALLER1_OUT` y `OPTUNA_DIR` apuntando a la salida. Verificado
-en local con `N_TRIALS=20`: la iteración 1 reproduce exactamente las métricas de validación y test de Pandora, el
-barrido de la iteración 2 da los mismos CV-AP y los 20 trials de Optuna obtienen los mismos valores que los
-primeros 20 del estudio original (TPE con semilla 42). Con menos de 150 trials, Optuna puede elegir otro candidato
-en la iteración 2 (con 20 eligió el trial 11, también «sin mejora significativa»).
+Ejecuta, en orden, `src.data_quality`, `src.train`, `src.compare_select`, `src.infer`, `src.export`, `src.sweep`,
+`src.optimize`, `src.select_search`, `src.infer --alias optuna-candidate`, `src.export --alias optuna-candidate` y
+`pytest`, con `MLFLOW_TRACKING_URI=sqlite:///...`, `TALLER1_OUT` y `OPTUNA_DIR` apuntando a la salida. Verificado en
+local con `N_TRIALS=20`: la comparación base reproduce exactamente las métricas de validación y test de Pandora, el
+barrido da los mismos CV-AP y los 20 trials de Optuna obtienen los mismos valores que los primeros 20 del estudio
+original (TPE con semilla 42). Con menos de 150 trials, Optuna puede elegir otra alternativa (con 20 eligió el trial
+11, también «sin mejora significativa»).
 
 **Ejecución original en Pandora** (contenedor `lab`; `pytest` y `optuna==5.1.0` instalados con `pip install --user`,
 única modificación del contenedor): `scripts/sync_pandora.sh`, después `scripts/run_pandora.sh <módulo>` para cada
@@ -285,21 +306,21 @@ MLflow restaurado en `MLFLOW_TRACKING_URI`).
 Regenerar el CSV requiere el JSON privado (no incluido): `python -m src.prepare_data --raw <ruta_privada>.json`; el
 hash resultante debe coincidir con el de la sección 2.
 
-## 10. Estructura
+## 11. Estructura
 
 ```
 data/raw/            CSV saneado (hash en la sección 2)
 notebooks/           00_Resumen_Taller1 (entrega) y 01_EDA, ejecutados
 src/                 config, utils, prepare_data, data, data_quality, features, pipeline, evaluation
-                     iteración 1: train, compare_select | iteración 2: cv, iter2_common, sweep_iter2, optimize, select_iter2
+                     comparación base: train, compare_select | búsqueda con CV: cv, cv_runs, sweep, optimize, select_search
                      recuperación y exportación: infer, export | EDA: eda, eda_text
-tests/               pytest: fuga, partición, pipeline, CV temporal, hash, criterio, reproducibilidad de v1, exportación
+tests/               pytest: fuga, partición, pipeline, CV temporal, hash, criterio, reproducibilidad, exportación
 scripts/             reproducción local, Pandora, paquete/filtro/verificación del tracking, notebook de resumen, capturas UI
 reports/             comparaciones, selección, inferencia, calidad, Optuna y figuras (resultados de Pandora)
-exports/             artefactos para FastAPI: v1 (candidate) en la raíz, v2 (optuna-candidate) en iter2/
+exports/             artefactos para FastAPI: modelo seleccionado (candidate) en la raíz, alternativa en alternativo/
 ```
 
-## 11. Uso de IA generativa
+## 12. Uso de IA generativa
 
 Se usó IA generativa (un asistente de programación basado en Claude, de Anthropic) como apoyo para escribir y
 refactorizar código, redactar documentación y revisar la metodología. Las decisiones de diseño (dataset, métrica,

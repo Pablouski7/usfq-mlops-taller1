@@ -1,7 +1,7 @@
 """Exporta el modelo registrado + esquema + metadatos para el servicio FastAPI (semana 2).
 
 Uso: python -m src.export [--alias candidate|optuna-candidate]
-`candidate` escribe en exports/ (el modelo oficial); cualquier otro alias, en exports/iter2/.
+`candidate` escribe en exports/ (el modelo seleccionado); `optuna-candidate`, en exports/alternativo/.
 """
 import argparse
 import platform
@@ -18,7 +18,7 @@ import sklearn
 import skops
 from mlflow import MlflowClient
 
-from src.config import (ALIAS_CANDIDATE, CAT_FEATURES, DATA_CSV, EXPORTS, EXPORTS_ITER2, INPUT_COLUMNS,
+from src.config import (ALIAS_CANDIDATE, CAT_FEATURES, DATA_CSV, EXPORTS, EXPORTS_ALT, INPUT_COLUMNS,
                         NUM_FEATURES, REGISTERED_MODEL, ROOT, SEED)
 from src.data import load_data, temporal_split
 from src.utils import sha256_file, write_json
@@ -38,10 +38,10 @@ def build_schema(train):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--alias", default=ALIAS_CANDIDATE, help="candidate (-> exports/) | optuna-candidate (-> exports/iter2/)")
+    ap.add_argument("--alias", default=ALIAS_CANDIDATE, help="candidate (-> exports/) | optuna-candidate (-> exports/alternativo/)")
     alias = ap.parse_args().alias
     uri = f"models:/{REGISTERED_MODEL}@{alias}"
-    out = EXPORTS if alias == ALIAS_CANDIDATE else EXPORTS_ITER2   # no se pisa lo de la iteracion 1
+    out = EXPORTS if alias == ALIAS_CANDIDATE else EXPORTS_ALT   # no se pisa el modelo seleccionado
     out.mkdir(parents=True, exist_ok=True)
 
     client = MlflowClient()

@@ -1,4 +1,4 @@
-"""Iteracion 1: compara runs con la API (search_runs), selecciona candidato, evalua UNA vez en test
+"""Etapa 1: compara runs con la API (search_runs), selecciona candidato, evalua UNA vez en test
 y registra el modelo en el Model Registry con alias `candidate`.
 
 Uso: python -m src.compare_select [--force]
@@ -21,7 +21,7 @@ COLS = ["run_id", "tags.mlflow.runName", "params.model_family", "params.complexi
 
 
 def comparison_table():
-    """Runs de entrenamiento de la iteracion 1, ordenados por la metrica principal en val."""
+    """Runs de entrenamiento de la etapa 1, ordenados por la metrica principal en val."""
     df = mlflow.search_runs(experiment_names=[EXPERIMENT],
                             filter_string="tags.stage = 'candidate-training'",
                             order_by=[f"metrics.val_{PRIMARY_METRIC} DESC"])

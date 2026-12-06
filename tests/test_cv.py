@@ -29,7 +29,7 @@ def test_folds_ordenados_sin_solape_y_con_positivos():
     assert all(d[va].max() <= VAL_END for _, va in sp)
 
 
-def test_features_iter2_ajustan_sin_fuga_de_test():
+def test_features_derivadas_ajustan_sin_fuga_de_test():
     df = load_trainval()
     X, y = xy(df)
     for feats in ({"macro": True, "region": True, "inter": True}, {"geo": "both", "dist_bins": True},

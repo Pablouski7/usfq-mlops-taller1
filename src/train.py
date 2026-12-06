@@ -1,4 +1,4 @@
-"""Iteracion 1: entrena y registra en MLflow las 7 configuraciones candidatas (usa SOLO train y val).
+"""Etapa 1: entrena y registra en MLflow las 7 configuraciones candidatas (usa SOLO train y val).
 
 Uso: python -m src.train
 """
@@ -28,7 +28,7 @@ def main():
     mlflow.set_experiment(EXPERIMENT)
     ids = {}
     for name, family, params in CONFIGS:
-        pipe = build_pipeline(family, layout="iter1", **params)
+        pipe = build_pipeline(family, layout="base", **params)
         with mlflow.start_run(run_name=name) as run:
             mlflow.set_tags({
                 "dataset": DATASET_TAG,

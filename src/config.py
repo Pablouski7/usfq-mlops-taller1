@@ -1,4 +1,4 @@
-"""Constantes compartidas del Taller 1 (una sola fuente de verdad para las iteraciones 1 y 2)."""
+"""Constantes compartidas del Taller 1 (una sola fuente de verdad)."""
 import os
 from pathlib import Path
 
@@ -15,7 +15,7 @@ OUT_ROOT = Path(os.environ.get("TALLER1_OUT", ROOT))
 REPORTS = OUT_ROOT / "reports"
 FIGURES = REPORTS / "figures"
 EXPORTS = OUT_ROOT / "exports"            # candidato oficial (alias `candidate`) para FastAPI
-EXPORTS_ITER2 = EXPORTS / "iter2"         # modelo de la iteracion 2 (alias `optuna-candidate`)
+EXPORTS_ALT = EXPORTS / "alternativo"    # mejor alternativa de la busqueda (alias `optuna-candidate`)
 
 # ---------------------------------------------------------------------------------------------
 # Proyecto y MLflow
@@ -24,10 +24,10 @@ SEED = 42
 AUTHOR = "Pablo Herrera"
 COURSE = "USFQ MMIA 6024 MLOps"
 DATASET_TAG = "MIT Ecuador - Eventos Adversos (snapshot 2026-12-05)"
-EXPERIMENT = "taller1-mit-eventos-adversos"     # iteracion 1
-EXPERIMENT_ITER2 = "taller1-optuna"             # iteracion 2
+EXPERIMENT = "taller1-mit-eventos-adversos"     # etapa 1: comparacion base con validacion simple
+EXPERIMENT_SEARCH = "taller1-optuna"            # etapa 2: busqueda ampliada con CV temporal
 REGISTERED_MODEL = "mit-circulacion-restringida"
-ALIAS_CANDIDATE, ALIAS_ITER1, ALIAS_ITER2 = "candidate", "iter1", "optuna-candidate"
+ALIAS_CANDIDATE, ALIAS_ALT = "candidate", "optuna-candidate"   # modelo seleccionado / mejor alternativa
 PRIMARY_METRIC = "average_precision"
 
 # ---------------------------------------------------------------------------------------------
@@ -57,30 +57,30 @@ FORBIDDEN_COLUMNS = [
 ]
 
 # ---------------------------------------------------------------------------------------------
-# Iteracion 1: seleccion con validacion simple
+# Etapa 1: comparacion base con validacion simple
 # ---------------------------------------------------------------------------------------------
 # Diferencia de val_average_precision considerada "empate practico": con solo 20 positivos en val,
 # una diferencia menor es ruido. Dentro de la banda gana el mas simple y, a igualdad, el mas barato.
 SELECTION_TOLERANCE = 0.01
 
 # ---------------------------------------------------------------------------------------------
-# Iteracion 2: alternativas de modelo + Optuna.
-# REGLA METODOLOGICA: el test ya se observo en la iteracion 1. Toda busqueda y seleccion usa SOLO
-# train+val (fecha <= VAL_END) mediante CV temporal de ventana creciente. El test se usa una vez,
-# al final, solo como estimacion optimista/no ciega del candidato ya elegido.
+# Etapa 2: busqueda ampliada (mas familias, features derivadas, Optuna) con CV temporal.
+# REGLA METODOLOGICA: toda busqueda y seleccion usa SOLO train+val (fecha <= VAL_END) mediante CV
+# temporal de ventana creciente. El test del candidato base ya se conocia, asi que la evaluacion en test
+# de la mejor alternativa se reporta como estimacion optimista/no ciega y no participa en la decision.
 # ---------------------------------------------------------------------------------------------
-ITERATION = "2"
+STAGE_TAG = "2"            # valor del tag `iteration` en los runs de la etapa 2
 CV_N_SPLITS = 4            # TimeSeriesSplit sobre filas ordenadas por fecha (ventana creciente)
 STUDY_NAME = "taller1-optuna-svc-hgb-logreg"
 # En el contenedor de Pandora ROOT=/work/taller1, asi que el valor por defecto es el mismo que se uso.
 OPTUNA_DIR = Path(os.environ.get("OPTUNA_DIR", ROOT / "optuna"))
 N_TRIALS, TIMEOUT_S = 150, 1500
-BASELINE_NAME = "rf-n200-d5-balanced"      # candidato v1, evaluado con la misma CV
+BASELINE_NAME = "rf-n200-d5-balanced"      # candidato de la etapa 1, evaluado con la misma CV
 
 # CRITERIO DE SELECCION (fijado ANTES de buscar):
 #  1. Metrica: media de average_precision en los folds de CV temporal (solo train+val).
 #  2. Un candidato mejora al baseline solo si CV-AP(candidato) - CV-AP(baseline) >= SELECTION_STD_K
 #     * max(std_folds(baseline), std_folds(candidato))  (std muestral, ddof=1).
-#  3. Si no se cumple: «sin mejora significativa» y se conserva el mas simple (el baseline v1);
+#  3. Si no se cumple: «sin mejora significativa» y se conserva el mas simple (el candidato base, v1);
 #     el alias `candidate` NO se mueve.
 SELECTION_STD_K = 1.0

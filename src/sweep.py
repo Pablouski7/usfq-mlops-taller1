@@ -1,15 +1,15 @@
-"""Iteracion 2: barrido corto de familias + ablacion de features con CV temporal (solo train+val).
+"""Etapa 2: barrido corto de familias + ablacion de features con CV temporal (solo train+val).
 Un run hijo por configuracion.
 
-Uso: python -m src.sweep_iter2
+Uso: python -m src.sweep
 """
 import json
 
 import mlflow
 
-from src.config import BASELINE_NAME, DATA_CSV, EXPERIMENT_ITER2
+from src.config import BASELINE_NAME, DATA_CSV, EXPERIMENT_SEARCH, STAGE_TAG
 from src.cv import describe_folds
-from src.iter2_common import evaluate_spec, log_cv_run, setup
+from src.cv_runs import evaluate_spec, log_cv_run, setup
 from src.utils import sha256_file
 
 BALANCED = "balanced"
@@ -38,11 +38,11 @@ def main():
     folds = describe_folds(df, splits, y)
     print(json.dumps(folds, indent=1))
     assert all(f["pos_val"] > 0 for f in folds)
-    mlflow.set_experiment(EXPERIMENT_ITER2)
+    mlflow.set_experiment(EXPERIMENT_SEARCH)
     sha = sha256_file(DATA_CSV)
     rows = []
-    with mlflow.start_run(run_name="barrido-familias-iter2") as parent:
-        mlflow.set_tags({"iteration": "2", "stage": "sweep-parent"})
+    with mlflow.start_run(run_name="barrido-familias") as parent:
+        mlflow.set_tags({"iteration": STAGE_TAG, "stage": "sweep-parent"})
         mlflow.log_param("data_sha256", sha)
         mlflow.log_text(json.dumps(folds, indent=2), "cv_folds.json")
         pid = parent.info.run_id

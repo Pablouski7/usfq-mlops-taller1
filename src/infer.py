@@ -1,6 +1,6 @@
 """Recuperacion: carga el modelo desde el Model Registry (sin reentrenar) y predice registros nuevos.
 
-Uso: python -m src.infer [--alias candidate|optuna-candidate|iter1]
+Uso: python -m src.infer [--alias candidate|optuna-candidate]
 """
 import argparse
 
@@ -43,7 +43,7 @@ def predict(alias=ALIAS_CANDIDATE, df=None):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--alias", default=ALIAS_CANDIDATE, help="candidate | optuna-candidate | iter1")
+    ap.add_argument("--alias", default=ALIAS_CANDIDATE, help="candidate | optuna-candidate")
     alias = ap.parse_args().alias
     uri, proba, pyfunc_pred = predict(alias)
     out = [{"entrada": rec, "prob_restringida": round(float(p), 4), "prediccion_umbral_0.5": int(y)}

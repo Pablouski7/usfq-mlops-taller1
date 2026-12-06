@@ -36,7 +36,7 @@ def test_registros_nuevos_respetan_el_esquema_de_entrada():
 
 def test_exportacion_versionada_es_coherente():
     # evidencia versionada (no TALLER1_OUT): siempre bajo la raiz del repo
-    for d in (ROOT / "exports", ROOT / "exports" / "iter2"):
+    for d in (ROOT / "exports", ROOT / "exports" / "alternativo"):
         schema = json.loads((d / "schema.json").read_text(encoding="utf-8"))
         meta = json.loads((d / "metadata.json").read_text(encoding="utf-8"))
         assert schema["input_columns"] == INPUT_COLUMNS
@@ -50,6 +50,6 @@ def test_reentrenar_el_candidato_v1_reproduce_el_modelo_exportado():
     X_tr, y_tr = xy(parts["train"])
     X_va, _ = xy(parts["val"])
     name, fam, params = next(c for c in CONFIGS if c[0] == "rf-n200-d5-balanced")
-    refit = build_pipeline(fam, layout="iter1", **params).fit(X_tr, y_tr)
+    refit = build_pipeline(fam, layout="base", **params).fit(X_tr, y_tr)
     exported = joblib.load(ROOT / "exports" / "model.joblib")
     np.testing.assert_allclose(refit.predict_proba(X_va), exported.predict_proba(X_va), rtol=0, atol=1e-12)
