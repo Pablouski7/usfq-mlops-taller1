@@ -1,13 +1,16 @@
-"""Barrido corto de familias + ablacion de features con CV temporal (solo train+val). Un run por config."""
+"""Iteracion 2: barrido corto de familias + ablacion de features con CV temporal (solo train+val).
+Un run hijo por configuracion.
+
+Uso: python -m src.sweep_iter2
+"""
 import json
 
 import mlflow
-import numpy as np
 
-from src.config import (BASELINE_NAME, DATA_CSV, EXPERIMENT_ITER2, REPORTS)
+from src.config import BASELINE_NAME, DATA_CSV, EXPERIMENT_ITER2
 from src.cv import describe_folds
 from src.iter2_common import evaluate_spec, log_cv_run, setup
-from src.prepare_data import sha256_file
+from src.utils import sha256_file
 
 BALANCED = "balanced"
 BASELINE = {"family": "rf", "params": {"n_estimators": 200, "max_depth": 5, "min_samples_leaf": 3,

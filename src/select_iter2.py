@@ -12,7 +12,6 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import mlflow
-import numpy as np
 import optuna
 import pandas as pd
 import skops.io as sio
@@ -20,16 +19,14 @@ import sklearn
 from mlflow import MlflowClient
 from mlflow.models import infer_signature
 
-from src.config import (ALIAS_CANDIDATE, ALIAS_ITER1, ALIAS_ITER2, AUTHOR, BASELINE_NAME, COURSE, DATA_CSV,
-                        EXPERIMENT_ITER2, OPTUNA_DIR, REGISTERED_MODEL, REPORTS, SEED, SELECTION_STD_K, STUDY_NAME)
-from src.data import load_data, load_trainval, temporal_split, xy
+from src.config import (ALIAS_CANDIDATE, ALIAS_ITER1, ALIAS_ITER2, BASELINE_NAME, DATA_CSV, EXPERIMENT_ITER2,
+                        FIGURES as FIG, OPTUNA_DIR, REGISTERED_MODEL, REPORTS, SEED, SELECTION_STD_K,
+                        STUDY_NAME)
+from src.data import load_data, temporal_split, xy
 from src.evaluation import compute_metrics, log_eval_artifacts, predict_timed
 from src.iter2_common import base_tags, flat_params, make_factory, setup
-from src.pipeline import COMPLEXITY
-from src.prepare_data import sha256_file
-from src.sweep_iter2 import BASELINE, FAMILIES, FEATURE_FLAGS
-
-FIG = REPORTS / "figures"
+from src.sweep_iter2 import FAMILIES, FEATURE_FLAGS
+from src.utils import md_table, sha256_file
 M = ["cv_ap_mean", "cv_ap_std", "cv_roc_auc_mean", "cv_brier_mean", "cv_time_s",
      "cv_ap_fold1", "cv_ap_fold2", "cv_ap_fold3", "cv_ap_fold4"]
 
@@ -60,11 +57,6 @@ def decide(base, cand):
     paired = [c - b for c, b in zip([cand[f"cv_ap_fold{i}"] for i in range(1, 5)], [base[f"cv_ap_fold{i}"] for i in range(1, 5)])]
     return {"gain": float(gain), "threshold": float(thr), "significant": bool(gain >= thr),
             "paired_fold_diffs": [float(x) for x in paired], "folds_better": int(sum(d > 0 for d in paired))}
-
-
-def md_table(d):
-    return "| " + " | ".join(d.columns) + " |\n|" + "|".join("---" for _ in d.columns) + "|\n" + \
-        "\n".join("| " + " | ".join(str(v) for v in r) + " |" for r in d.itertuples(index=False))
 
 
 def main():
@@ -153,10 +145,10 @@ def main():
     client.set_model_version_tag(REGISTERED_MODEL, mv.version, "test_status", "observado en iter 1: optimista/no ciego")
     if d["significant"]:
         client.set_registered_model_alias(REGISTERED_MODEL, ALIAS_CANDIDATE, mv.version)
-    verdict = ("MEJORA significativa segun criterio CV: alias `candidate` movido a v" + mv.version) if d["significant"] \
-        else "SIN MEJORA SIGNIFICATIVA segun criterio CV: `candidate` se conserva en v" + old.version
+    verdict = (f"MEJORA significativa segun criterio CV: alias `candidate` movido a v{mv.version}" if d["significant"]
+               else f"SIN MEJORA SIGNIFICATIVA segun criterio CV: `candidate` se conserva en v{old.version}")
     out = {"baseline": BASELINE_NAME, "candidate_run_name": cand["run_name"], "candidate_cv_run_id": cand["run_id"],
-           "final_run_id": rid, "model_version": mv.version, "iter1_version": old.version, "spec": spec,
+           "final_run_id": rid, "model_version": str(mv.version), "iter1_version": str(old.version), "spec": spec,
            "baseline_cv": {m: float(base[m]) for m in M}, "candidate_cv": {m: float(cand[m]) for m in M},
            "decision": d, "verdict": verdict, "candidate_alias_moved": d["significant"],
            "test_observed": test_m, "test_note": "test ya observado en iteracion 1; no se ajusto nada despues"}

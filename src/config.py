@@ -1,18 +1,38 @@
-"""Constantes compartidas del Taller 1 (una sola fuente de verdad)."""
+"""Constantes compartidas del Taller 1 (una sola fuente de verdad para las iteraciones 1 y 2)."""
+import os
 from pathlib import Path
 
+# ---------------------------------------------------------------------------------------------
+# Rutas
+# ---------------------------------------------------------------------------------------------
 ROOT = Path(__file__).resolve().parents[1]
 DATA_CSV = ROOT / "data" / "raw" / "mit_eventos_adversos_20261205.csv"
-REPORTS = ROOT / "reports"
-EXPORTS = ROOT / "exports"
+DATA_SHA256 = "a5739cdb39f44dad2de9035e45b9af8a4120bfcef489331e3514c990680b7984"  # hash publicado
 
+# Salidas regenerables. TALLER1_OUT permite reproducir en otro directorio sin pisar la evidencia
+# versionada (reports/ y exports/ son los resultados ejecutados en Pandora).
+OUT_ROOT = Path(os.environ.get("TALLER1_OUT", ROOT))
+REPORTS = OUT_ROOT / "reports"
+FIGURES = REPORTS / "figures"
+EXPORTS = OUT_ROOT / "exports"            # candidato oficial (alias `candidate`) para FastAPI
+EXPORTS_ITER2 = EXPORTS / "iter2"         # modelo de la iteracion 2 (alias `optuna-candidate`)
+
+# ---------------------------------------------------------------------------------------------
+# Proyecto y MLflow
+# ---------------------------------------------------------------------------------------------
 SEED = 42
-EXPERIMENT = "taller1-mit-eventos-adversos"
-REGISTERED_MODEL = "mit-circulacion-restringida"
 AUTHOR = "Pablo Herrera"
 COURSE = "USFQ MMIA 6024 MLOps"
+DATASET_TAG = "MIT Ecuador - Eventos Adversos (snapshot 2026-12-05)"
+EXPERIMENT = "taller1-mit-eventos-adversos"     # iteracion 1
+EXPERIMENT_ITER2 = "taller1-optuna"             # iteracion 2
+REGISTERED_MODEL = "mit-circulacion-restringida"
+ALIAS_CANDIDATE, ALIAS_ITER1, ALIAS_ITER2 = "candidate", "iter1", "optuna-candidate"
 PRIMARY_METRIC = "average_precision"
 
+# ---------------------------------------------------------------------------------------------
+# Datos, particion temporal y columnas
+# ---------------------------------------------------------------------------------------------
 TARGET = "restringida"
 DATE_COL = "fecha_evento"
 
@@ -36,6 +56,12 @@ FORBIDDEN_COLUMNS = [
     "CreationDate", "CreationDate_1", "EditDate", "EditDate_1",
 ]
 
+# ---------------------------------------------------------------------------------------------
+# Iteracion 1: seleccion con validacion simple
+# ---------------------------------------------------------------------------------------------
+# Diferencia de val_average_precision considerada "empate practico": con solo 20 positivos en val,
+# una diferencia menor es ruido. Dentro de la banda gana el mas simple y, a igualdad, el mas barato.
+SELECTION_TOLERANCE = 0.01
 
 # ---------------------------------------------------------------------------------------------
 # Iteracion 2: alternativas de modelo + Optuna.
@@ -43,14 +69,11 @@ FORBIDDEN_COLUMNS = [
 # train+val (fecha <= VAL_END) mediante CV temporal de ventana creciente. El test se usa una vez,
 # al final, solo como estimacion optimista/no ciega del candidato ya elegido.
 # ---------------------------------------------------------------------------------------------
-import os
-
-EXPERIMENT_ITER2 = "taller1-optuna"
 ITERATION = "2"
-ALIAS_ITER1, ALIAS_ITER2, ALIAS_CANDIDATE = "iter1", "optuna-candidate", "candidate"
 CV_N_SPLITS = 4            # TimeSeriesSplit sobre filas ordenadas por fecha (ventana creciente)
 STUDY_NAME = "taller1-optuna-svc-hgb-logreg"
-OPTUNA_DIR = Path(os.environ.get("OPTUNA_DIR", "/work/taller1/optuna"))
+# En el contenedor de Pandora ROOT=/work/taller1, asi que el valor por defecto es el mismo que se uso.
+OPTUNA_DIR = Path(os.environ.get("OPTUNA_DIR", ROOT / "optuna"))
 N_TRIALS, TIMEOUT_S = 150, 1500
 BASELINE_NAME = "rf-n200-d5-balanced"      # candidato v1, evaluado con la misma CV
 

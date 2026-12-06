@@ -3,7 +3,7 @@ import json
 
 from src.config import DATA_CSV, REPORTS, TARGET
 from src.data import load_data, temporal_split
-from src.prepare_data import sha256_file
+from src.utils import sha256_file
 
 
 def main():

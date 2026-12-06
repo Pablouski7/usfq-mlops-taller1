@@ -2,14 +2,12 @@
 import platform
 
 import mlflow
-import numpy as np
 import sklearn
 
-from src.config import AUTHOR, COURSE, DATA_CSV, EXPERIMENT_ITER2, ITERATION, SEED
-from src.cv import cv_evaluate, describe_folds, temporal_cv_splits
+from src.config import AUTHOR, COURSE, ITERATION, SEED
+from src.cv import cv_evaluate, temporal_cv_splits
 from src.data import load_trainval, xy
 from src.pipeline import COMPLEXITY, DEFAULT_FEATS, build_pipeline
-from src.prepare_data import sha256_file
 
 
 def setup():

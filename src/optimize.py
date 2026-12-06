@@ -14,12 +14,11 @@ import mlflow
 import optuna
 import pandas as pd
 
-from src.config import (DATA_CSV, EXPERIMENT_ITER2, N_TRIALS, OPTUNA_DIR, REPORTS, SEED, STUDY_NAME, TIMEOUT_S)
+from src.config import (DATA_CSV, EXPERIMENT_ITER2, FIGURES as FIG, N_TRIALS, OPTUNA_DIR, REPORTS, SEED,
+                        STUDY_NAME, TIMEOUT_S)
 from src.cv import describe_folds
-from src.iter2_common import cv_metrics, evaluate_spec, flat_params, base_tags, setup
-from src.prepare_data import sha256_file
-
-FIG = REPORTS / "figures"
+from src.iter2_common import base_tags, cv_metrics, evaluate_spec, flat_params, setup
+from src.utils import sha256_file
 
 
 def suggest_spec(trial, families):

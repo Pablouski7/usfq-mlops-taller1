@@ -19,13 +19,18 @@ DEFAULT_FEATS = {"macro": False, "region": False, "inter": False, "dist_bins": F
                  "geo": "raw", "cat_enc": "ohe", "n_clusters": 6}
 
 
-def build_preprocessor(feats=None) -> ColumnTransformer:
+def build_preprocessor(feats=None, layout="iter2") -> ColumnTransformer:
     """Todo se ajusta solo con los datos de fit (dentro del pipeline/fold).
 
     `feats` (iteracion 2): macro / region / inter (macro x lluvia) / dist_bins (cuartiles),
     geo in {raw, cluster, both}, cat_enc in {ohe, te} (TargetEncoder con cross-fitting interno).
-    Con los valores por defecto reproduce exactamente el preprocesador de la iteracion 1.
+
+    `layout` fija el ORDEN de los bloques de columnas. Los transformadores son los mismos, pero el orden
+    cambia el resultado de los modelos con submuestreo de features (RandomForest/ExtraTrees):
+      - "iter1": cat, dist, coords, fecha  (el usado por los 7 runs y el modelo v1; `src.train`)
+      - "iter2": cat, dist, fecha, coords, ...  (el usado por todos los runs de la iteracion 2)
     """
+    assert layout in ("iter1", "iter2"), layout
     f = {**DEFAULT_FEATS, **(feats or {})}
     ohe = lambda: OneHotEncoder(handle_unknown="infrequent_if_exist", min_frequency=5, sparse_output=False)
     imp_c = lambda: SimpleImputer(strategy="constant", fill_value="OTRO")
@@ -43,6 +48,10 @@ def build_preprocessor(feats=None) -> ColumnTransformer:
                 ("cat_te", te(), ["provincia", "tipo_de_evento"])]
     else:
         cats = [("cat", Pipeline([("imp", imp_c()), ("ohe", ohe())]), CAT_FEATURES)]
+    if layout == "iter1":
+        assert feats is None, "la iteracion 1 no usa features derivadas"
+        return ColumnTransformer(cats + [("dist", dist, ["distancia_afectacion_m"]), ("coords", coords, ["lon", "lat"]),
+                                         ("fecha", fecha, [DATE_COL])], remainder="drop")
     parts = cats + [("dist", dist, ["distancia_afectacion_m"]), ("fecha", fecha, [DATE_COL])]
     if f["geo"] in ("raw", "both"):
         parts.append(("coords", coords, ["lon", "lat"]))
@@ -86,8 +95,8 @@ def make_estimator(family: str, **params):
     raise ValueError(family)
 
 
-def build_pipeline(family: str, feats=None, **params) -> Pipeline:
-    return Pipeline([("prep", build_preprocessor(feats)), ("clf", make_estimator(family, **dict(params)))])
+def build_pipeline(family: str, feats=None, layout="iter2", **params) -> Pipeline:
+    return Pipeline([("prep", build_preprocessor(feats, layout)), ("clf", make_estimator(family, **dict(params)))])
 
 
 # Rango de complejidad usado en la seleccion (menor = mas simple)

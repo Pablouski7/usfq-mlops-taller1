@@ -1,4 +1,7 @@
-"""Entrena y registra en MLflow las configuraciones candidatas (usa SOLO train y val)."""
+"""Iteracion 1: entrena y registra en MLflow las 7 configuraciones candidatas (usa SOLO train y val).
+
+Uso: python -m src.train
+"""
 import platform
 import random
 import time
@@ -9,11 +12,11 @@ import skops.io as sio
 import sklearn
 from mlflow.models import infer_signature
 
-from src.config import AUTHOR, COURSE, DATA_CSV, EXPERIMENT, PRIMARY_METRIC, SEED
+from src.config import AUTHOR, COURSE, DATA_CSV, DATASET_TAG, EXPERIMENT, PRIMARY_METRIC, SEED
 from src.data import load_data, temporal_split, xy
 from src.evaluation import compute_metrics, log_eval_artifacts, predict_timed
 from src.pipeline import COMPLEXITY, CONFIGS, build_pipeline
-from src.prepare_data import sha256_file
+from src.utils import sha256_file
 
 
 def main():
@@ -25,10 +28,10 @@ def main():
     mlflow.set_experiment(EXPERIMENT)
     ids = {}
     for name, family, params in CONFIGS:
-        pipe = build_pipeline(family, **params)
+        pipe = build_pipeline(family, layout="iter1", **params)
         with mlflow.start_run(run_name=name) as run:
             mlflow.set_tags({
-                "dataset": "MIT Ecuador - Eventos Adversos (snapshot 2026-12-05)",
+                "dataset": DATASET_TAG,
                 "author": AUTHOR, "course": COURSE, "split": "temporal train<=2025-12-31 | val 2026-H1",
                 "stage": "candidate-training", "model_family": family,
                 "primary_metric": PRIMARY_METRIC,

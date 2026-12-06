@@ -1,12 +1,16 @@
+# datos privados y estado local (nunca se versionan)
 snapshot_privado/
+tracking/
 mlruns/
 mlflow.db
 *.db
-.venv/
 optuna/
-__pycache__/
-.pytest_cache/
-*.pyc
 entrega/
 reports/REPORTE.md
-optuna/
+# entorno
+.venv/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+.ipynb_checkpoints/
+*.pyc

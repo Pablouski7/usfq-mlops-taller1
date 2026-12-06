@@ -7,24 +7,16 @@ El JSON crudo contiene datos personales y NUNCA se versiona. El CSV resultante
 solo conserva columnas no personales y no filtradoras (ver README y config.py).
 """
 import argparse
-import hashlib
 import json
 from pathlib import Path
 
 import pandas as pd
 
 from src.config import DATA_CSV, DATE_COL, FORBIDDEN_COLUMNS, TARGET
+from src.utils import sha256_file
 
 TZ = "America/Guayaquil"  # la capa guarda epoch UTC; la fecha operativa es local
 NORMAL = "CIRCULACIÓN NORMAL"
-
-
-def sha256_file(path) -> str:
-    h = hashlib.sha256()
-    with open(path, "rb") as fh:
-        for chunk in iter(lambda: fh.read(1 << 20), b""):
-            h.update(chunk)
-    return h.hexdigest()
 
 
 def build_frame(raw: dict) -> pd.DataFrame:

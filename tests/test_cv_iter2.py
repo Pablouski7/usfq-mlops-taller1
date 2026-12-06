@@ -1,4 +1,3 @@
-import numpy as np
 
 from src.config import CV_N_SPLITS, TEST_START, VAL_END
 from src.cv import temporal_cv_splits
