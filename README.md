@@ -151,12 +151,12 @@ El criterio de selección quedó fijado en `src/taller1/config.py` y `src/taller
 
 | Decisión | Alternativa descartada | Justificación |
 |---|---|---|
-| Ejecutar un servidor MLflow dedicado con `--serve-artifacts` (URIs `mlflow-artifacts:/`) y versionar `mlflow/tracking/` en el repositorio | Depender del servidor remoto Pandora o guardar rutas absolutas de archivos locales | Permite auditar los runs, consultar el Model Registry y abrir la UI en local sin conexión a Pandora. El repositorio registra 10 runs comparados (`comparison.csv`), el run de prueba `41ce5e2301ed4410bac0cd374bcfa254` y el modelo `afectacion-vial-canton-semana` versión `1` con alias `candidate` (`mlflow/export/metadata.json`). |
+| Ejecutar un servidor MLflow dedicado con `--serve-artifacts` (URIs `mlflow-artifacts:/`) y versionar `mlflow/tracking/` en el repositorio | Depender de un servidor MLflow remoto o guardar rutas absolutas de archivos locales | Permite auditar los runs, consultar el Model Registry y abrir la UI en local sin conexión a servidor privado. El repositorio registra 10 runs comparados (`comparison.csv`), el run de prueba `41ce5e2301ed4410bac0cd374bcfa254` y el modelo `afectacion-vial-canton-semana` versión `1` con alias `candidate` (`mlflow/export/metadata.json`). |
 | Definir un contrato explícito de probabilidades `[P(0), P(1)]` (`pyfunc_predict_fn="predict_proba"`) y exportar `mlflow_model/`, `model.joblib`, `schema.json`, `metadata.json` e `input_example.json` | Exportar únicamente un archivo `pickle` sin esquema ni metadatos | Habilita integración directa con un servicio FastAPI posterior sin reentrenar y permite inferir la semana futura `2026-08-31` con paridad entre `mlflow.sklearn`, `mlflow.pyfunc` y `joblib` (ejemplo: Pastaza `0.2164`, Quijos `0.2056`, Cuenca `0.1258`, Quito `0.0950`; `mlflow/evidence/inference_example.json`, `mlflow/export/schema.json`). |
 
-## Ver el tracking (sin Pandora)
+## Ver el tracking
 
-El store de MLflow generado en Pandora está incluido en `mlflow/tracking/` con identificadores uniformes de recursos (URI) portables (`mlflow-artifacts:/`). Para inspeccionarlo en local (UI en `http://127.0.0.1:5055` y auditoría por API), ejecute los comandos siguientes desde la raíz del repositorio:
+El store de MLflow (no incluido en esta rama publicada; ver la nota inicial) se generó en `mlflow/tracking/` con identificadores uniformes de recursos (URI) portables (`mlflow-artifacts:/`). Para inspeccionarlo en local (UI en `http://127.0.0.1:5055` y auditoría por API), ejecute los comandos siguientes desde la raíz del repositorio:
 
 ```bash
 uv venv --python 3.12 .venv && uv pip install --python .venv/bin/python -r requirements-dev.txt
@@ -188,31 +188,6 @@ export MLFLOW_TRACKING_URI=http://127.0.0.1:5001
 python -m taller1.train.sweep && python -m taller1.train.optimize && python -m taller1.train.select
 python -m taller1.train.final && python -m taller1.serve.infer && python -m taller1.serve.export
 pytest -q
-```
-
-### En Pandora (lo que se ejecutó)
-
-El store versionado en `mlflow/tracking/`, la evidencia de `mlflow/evidence/`, los artefactos de `mlflow/export/` y los notebooks ejecutados se generaron en el contenedor `lab` del servidor Pandora (con las versiones fijadas en `requirements.txt`), usando un servidor MLflow dedicado en `127.0.0.1:5001` con `--serve-artifacts` (independiente del servicio MLflow principal del puerto `5000`), y luego se copiaron al repositorio mediante `scripts/pull_results.sh`:
-
-```bash
-scripts/sync_pandora.sh
-scripts/run_pandora.sh taller1.data.bronze verify
-scripts/run_pandora.sh taller1.data.bronze fetch-geometry   # no descarga si sync_pandora.sh ya copió la geometría
-scripts/run_pandora.sh taller1.data.silver
-scripts/run_pandora.sh taller1.data.gold
-scripts/run_pandora.sh taller1.data.quality
-scripts/run_pandora.sh pytest
-scripts/pandora_mlflow.sh start
-scripts/run_pandora.sh taller1.train.sweep
-scripts/run_pandora.sh taller1.train.optimize
-scripts/run_pandora.sh taller1.train.select
-scripts/run_pandora.sh taller1.train.final
-scripts/run_pandora.sh taller1.serve.infer
-scripts/run_pandora.sh taller1.serve.export
-python3 scripts/build_notebooks.py && scripts/sync_pandora.sh
-scripts/run_pandora.sh nb src/notebooks/01_eda.ipynb src/notebooks/02_entrega.ipynb
-scripts/pandora_mlflow.sh stop
-scripts/pull_results.sh
 ```
 
 ## Estructura del repo
@@ -247,8 +222,8 @@ usfq-mlops-taller1/
 │   │                             # test_once.json, inference_example.json y figures/*.png
 │   └── export/                   # model.joblib, mlflow_model/, schema.json, metadata.json,
 │                                 # input_example.json, panel_features.py
-├── scripts/                      # build_notebooks.py, sync_pandora.sh, pandora_mlflow.sh, run_pandora.sh,
-│                                 # stop_mlflow_5001.py, pull_results.sh, verify_tracking.py, capture_ui.py
+├── scripts/                      # build_notebooks.py,
+│                                 # verify_tracking.py, capture_ui.py
 └── tests/                        # 23 pruebas unitarias e integración (integridad, fuga, CV, selección, contrato)
 ```
 
