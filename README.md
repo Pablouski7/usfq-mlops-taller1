@@ -1,164 +1,269 @@
-# Taller 1 MLOps (USFQ MMIA 6024): pipeline reproducible con MLflow
+# Taller 1 MLOps (USFQ MMIA 6024): afectación vial semanal por cantón con MLflow
 
-## Iteración 3: afectación vial registrada por cantón y semana
+**Autor:** Pablo Herrera · **Curso:** Universidad San Francisco de Quito (USFQ), MMIA 6024 *Machine Learning Operations* (MLOps)
+> **Sobre esta rama (`taller1-camino-b`):** es la iteración 3 del Taller 1 ("camino B": panel cantón-semana), base de los [Talleres 2](https://github.com/Pablouski7/usfq-mlops-taller2) y [3](https://github.com/Pablouski7/usfq-mlops-taller3). Se publica sin los datos crudos (`data/bronze`, `data/silver`, `data/gold`) ni el store de MLflow (`mlflow/tracking/`), porque las fuentes no declaran licencia de redistribución; se conservan el código, los notebooks ejecutados, `data/bronze/SHA256SUMS`, la evidencia (`mlflow/evidence/`) y el modelo exportado (`mlflow/export/`). Por eso los comandos de *Reproducir* que leen `data/` o `mlflow/tracking/` requieren descargar antes las fuentes (en el Taller 2: `scripts/fetch_public_sources.py`, verificado contra estos SHA-256).
 
-Es un problema distinto de las iteraciones 1 y 2: ordenar cantones por probabilidad de que se registre al menos un evento vial la semana siguiente. La etiqueta vale 1 si la [SGR (`EVENT_ADV_HOST`)](https://sgrportal.gestionderiesgos.gob.ec/server/rest/services/Hosted/EVENT_ADV_HOST/FeatureServer/0) consigna una categoría de vía o si el MIT registra un evento, aun con circulación normal. No estima cierres por tramo. Cero significa «sin registro en estas fuentes», no «sin afectación». La capa SGR no declara licencia explícita; este repositorio privado contiene una selección sin datos personales, no el snapshot completo. La lluvia histórica agregada por semana proviene de Open-Meteo.
 
-- **Diseño:** entrenamiento en 2025, validación entre enero y abril de 2026 y prueba entre mayo y agosto de 2026. En CV temporal, cada fold usa en entrenamiento y validación solo cantones con al menos un evento SGR/MIT observado por fecha de ocurrencia hasta su corte de entrenamiento (205, 216, 220 y 220 cantones). El pronóstico usa rezagos, lluvia de semanas anteriores y estacionalidad. Sigue siendo retrospectivo: los snapshots no reconstruyen qué registros ya se habían publicado en cada fecha. Las cargas tardías impiden interpretar estas métricas como rendimiento en vivo.
-- **Resultado histórico, sin repetir test:** el Random Forest evaluado obtuvo AP 0,460 en validación y 0,207 en prueba (persistencia 0,064; climatología 0,139; prevalencia global 0,027). Los IC del modelo y de climatología se solapan; no se ha demostrado una ventaja robusta mediante una comparación pareada. El AP en Costa fue 0,039; no se compara con la prevalencia global como si fuera una línea base regional. La variante con lluvia de la propia semana es solo descriptiva. El HGB sin lluvia obtuvo AP 0,214, pero compararlo con el Random Forest no aísla el efecto de la lluvia.
-- **Evidencia:** [barrido con CV corregida](reports/panel_sweep.md), [Optuna con CV corregida](reports/panel_optuna_summary.json), [prueba histórica](reports/panel_test_once.json), [geocodificación y hashes](reports/sgr_matching.json) y [exportación](exports/panel/metadata.json). MLflow: `taller1-panel-canton-semana`, modelo `afectacion-vial-canton-semana`. El estudio corregido completó 40 ensayos: el mejor Optuna obtuvo AP medio de CV 0,355 frente a 0,348 del candidato; la diferencia de 0,007 no superó el umbral predefinido de 0,112. `candidate` conserva el modelo ajustado de la prueba histórica y corrige su contrato de inferencia sin reentrenarlo.
-- **Reproducción en Pandora:** `scripts/run_pandora.sh src.panel_train` y `scripts/run_pandora.sh src.panel_optimize` reproducen la selección sin tocar test; el estudio corregido usa el identificador `taller1-panel-optuna-asof`. `scripts/run_pandora.sh src.infer_panel --cantones Quito` y `scripts/run_pandora.sh src.export_panel` no reentrenan. `pyfunc.predict` y `predict_proba` devuelven `[P(0), P(1)]` por fila; para ordenar cantones, usa la columna `[:, 1]`. No vuelvas a abrir la prueba histórica con `panel_final --force` para elegir modelos.
+Este repositorio implementa un flujo reproducible de clasificación supervisada para estimar, para cada cantón de Ecuador y semana de la Organización Internacional de Normalización (ISO) *t*, la probabilidad de que se registre al menos un evento vial en la Secretaría de Gestión de Riesgos (SGR) o en el Ministerio de Infraestructura y Transporte (MIT) utilizando únicamente información observada hasta *t*-1. Los datos se organizan en capas medallion (`data/bronze/`, `data/silver/`, `data/gold/`) combinando eventos SGR y MIT, precipitación histórica del reanálisis atmosférico ERA5 (*Copernicus Climate Change Service*, C3S) vía Open-Meteo y límites cantonales geoBoundaries (`19360` filas y `220` cantones; `mlflow/evidence/data_quality.json`). Se comparan dos familias de modelos, *Random Forest* (RF) y *HistGradientBoosting* (HGB), frente a dos líneas base (persistencia y climatología) mediante validación cruzada (CV) temporal de 4 folds medida por *average precision* (AP, área bajo la curva precisión-recall) y registrada en un servidor MLflow dedicado (`mlflow/tracking/`). Bajo el criterio de selección fijado antes de ejecutar, resulta ganador `finalista-hgb-trial025` (HGB), que alcanza en el periodo de prueba un AP de `0.2325` con intervalo de confianza del 95 % (IC 95 %) `[0.1517, 0.3227]` y `precision@10` semanal de `0.2000`, frente a climatología (`0.1390`, IC 95 % `[0.0942, 0.2016]`), persistencia (`0.0635`, IC 95 % `[0.0321, 0.1028]`) y prevalencia de prueba `0.0270` (`mlflow/evidence/test_once.json`). **Advertencia:** El periodo de prueba (2026-05..2026-08) ya se evaluó una vez en la iteración 3 (tag `v-iteraciones-completas`): esta evaluación no es ciega. No se ajustó nada después de verla (`mlflow/evidence/test_once.json`).
 
-## Iteraciones 1 y 2: circulación registrada por evento MIT
+## Resultados en una tabla
 
-Clasificación binaria sobre los **Eventos Adversos de la Red Vial Estatal del Ecuador** (Ministerio de Infraestructura y Transporte, MIT): dado un evento (zonal, provincia, tipo, distancia afectada, coordenadas, fecha), estimar si el registro indica **circulación restringida** (`HABILITADA UN CARRIL` o `CERRADA`) frente a `CIRCULACIÓN NORMAL`.
+Comparación generada mediante la interfaz de programación de aplicaciones (API) de MLflow (`mlflow.search_runs`) sobre `train` y `val`, sin acceso al conjunto de prueba (`mlflow/evidence/comparison.csv` y `mlflow/evidence/comparison.md`):
 
-**Uso previsto y límites.** Es un ejercicio de MLOps (tracking, comparación, registro, exportación). Estima el estado de circulación *registrado*; no pronostica cierres de vías ni es una herramienta operativa. Los resultados en test son pobres (ver abajo) y no deben usarse para decisiones reales.
+| Run | Etapa | Familia | CV-AP ± std | Val AP | Val ROC-AUC | Val Brier | Val p@10 | Tamaño (MB) | Fit (s) |
+|---|---|---|---:|---:|---:|---:|---:|---:|---:|
+| `baseline-climatologia` | baseline | climatologia | 0.2597 ± 0.1317 | 0.4191 | 0.7892 | 0.1028 | 0.6000 | 0.0000 | 0.0000 |
+| `baseline-persistencia` | baseline | persistencia | 0.1705 ± 0.0810 | 0.2513 | 0.6624 | 0.1523 | 0.3722 | 0.0000 | 0.0000 |
+| `finalista-rf-trial013` | finalist | rf | 0.3546 ± 0.1088 | 0.4571 | 0.8040 | 0.0928 | 0.6222 | 15.0451 | 1.9974 |
+| **`finalista-hgb-trial025`** *(seleccionado)* | finalist | hgb | **0.3498 ± 0.1087** | **0.4597** | **0.8025** | **0.0924** | **0.6222** | **0.9883** | **0.3957** |
+| `rf-n200-d6-leaf10` | sweep | rf | 0.3503 ± 0.1051 | 0.4550 | 0.7982 | 0.0932 | 0.6111 | 6.2075 | 0.9353 |
+| `rf-n300-d8-leaf5` | sweep | rf | 0.3475 ± 0.1116 | 0.4604 | 0.8041 | 0.0924 | 0.6278 | 12.6217 | 1.6114 |
+| `rf-n300-d10-balanced` | sweep | rf | 0.3450 ± 0.1116 | 0.4499 | 0.8062 | 0.1457 | 0.5889 | 17.9988 | 2.4056 |
+| `hgb-lr0.05-d3-i200-balanced` | sweep | hgb | 0.3398 ± 0.1158 | 0.4539 | 0.8038 | 0.2009 | 0.6000 | 1.3869 | 0.5495 |
+| `hgb-lr0.05-d3-i200` | sweep | hgb | 0.3300 ± 0.1189 | 0.4444 | 0.7960 | 0.0937 | 0.6000 | 1.4041 | 0.5232 |
+| `hgb-lr0.1-d5-i150-l2` | sweep | hgb | 0.3150 ± 0.1089 | 0.4183 | 0.7998 | 0.0958 | 0.5611 | 0.8978 | 0.3951 |
 
-## 1. Fuente, autorización y limitaciones
-- Capa ArcGIS «Eventos Adversos»: https://services6.arcgis.com/7VeuPjsMUY1CwfEq/arcgis/rest/services/Eventos_Adversos/FeatureServer/0 (ítem `ee838fd5d8fc4e17a8152b3f1c8bd079`, organización «Ministerio de Infraestructura y Transporte», acceso público).
-- **Licencia: la capa no declara licencia explícita** (`licenseInfo` vacío). El uso se ampara en la **LOTAIP 2023** (Registro Oficial 2S 245, 7-feb-2023), art. 7: el derecho de acceso «comprende el derecho a buscar, acceder, solicitar, investigar, difundir, recibir, copiar, analizar, reprocesar, reutilizar y redistribuir información»; art. 4 num. 1 define datos abiertos y art. 4 num. 5 excluye la información confidencial (datos personales). Esto es una interpretación del estudiante, no una licencia: por eso solo se redistribuye una versión **sin datos personales**.
-- Snapshot congelado el 2026-12-05 (488 features; 483 el 9-nov). La capa está viva y admite edición pública (capabilities Create/Update), lo que limita su integridad. Hay fechas antiguas atípicas (33 filas anteriores a 2020). La etiqueta `circulaci_n` es el estado informado al registrar el evento: al comparar snapshots del 7-oct, 9-nov y 3-dic de 2026, ninguno de los 378 registros comunes cambió de estado ni de otro campo (los cierres no se reabren en la capa). La capa crece por cargas retroactivas: 66 de los 110 eventos añadidos desde el 7-oct tienen fecha anterior a esa descarga.
-- El JSON crudo contiene datos personales (nombre de quien registra, usuarios) y **no está en el repo**. Solo se versiona el CSV saneado.
+*Nota sobre siglas de métricas:* std es la desviación estándar muestral entre folds; ROC-AUC corresponde al área bajo la curva característica operativa del receptor (*Receiver Operating Characteristic - Area Under the Curve*); Brier es el puntaje de Brier; p@10 es `precision@10` semanal.
 
-## 2. Datos preparados (`src/prepare_data.py`)
-`data/raw/mit_eventos_adversos_20261205.csv`: 487 filas (488 crudas menos 1 duplicado exacto), **SHA-256 `a5739cdb39f44dad2de9035e45b9af8a4120bfcef489331e3514c990680b7984`** (también registrado como parámetro `data_sha256` en cada run).
+### Evaluación única en prueba del candidato seleccionado
 
-| columna | tipo | rol |
+El candidato `finalista-hgb-trial025` (`run_id` de selección `c18dc8779f704b64b34b04ec8f8706f0` en `mlflow/evidence/selection.json`) fue reajustado en `train+val`, evaluado una vez en `test` (`3740` filas, `17` semanas, `101` positivos, prevalencia `0.0270`) y registrado como `afectacion-vial-canton-semana` versión `1` con alias `candidate` (`run_id` `41ce5e2301ed4410bac0cd374bcfa254` en `mlflow/evidence/test_once.json` y `mlflow/export/metadata.json`):
+
+| Modelo / línea base | Test AP | Test AP IC 95 % | Test ROC-AUC | Test Brier | Test precision@10 |
+|---|---:|---|---:|---:|---:|
+| **`finalista-hgb-trial025` (`afectacion-vial-canton-semana@candidate`)** | **0.2325** | **[0.1517, 0.3227]** | **0.8623** | **0.0237** | **0.2000** |
+| Climatología (cantón × mes suavizada) | 0.1390 | [0.0942, 0.2016] | 0.8387 | 0.0324 | 0.1294 |
+| Persistencia (`y_lag1`) | 0.0635 | [0.0321, 0.1028] | 0.5964 | 0.0455 | 0.1235 |
+
+Desglose de AP del modelo en prueba por región (`mlflow/evidence/test_once.json`): Amazonía `0.2771`, Sierra `0.2666`, Costa `0.0417`, Insular `NaN` (sin positivos en el periodo de prueba). Evidencia gráfica en [`mlflow/evidence/figures/cv_comparison.png`](mlflow/evidence/figures/cv_comparison.png) y capturas de la interfaz de usuario (UI) de MLflow en [`mlflow/evidence/figures/mlflow_ui_runs_list.png`](mlflow/evidence/figures/mlflow_ui_runs_list.png), [`mlflow/evidence/figures/mlflow_ui_compare_runs.png`](mlflow/evidence/figures/mlflow_ui_compare_runs.png) y [`mlflow/evidence/figures/mlflow_ui_registered_model.png`](mlflow/evidence/figures/mlflow_ui_registered_model.png).
+
+**El periodo de prueba (2026-05..2026-08) ya se evaluó una vez en la iteración 3 (tag v-iteraciones-completas): esta evaluación no es ciega. No se ajustó nada después de verla.** (`mlflow/evidence/test_once.json`).
+
+## Mapa a la rúbrica
+
+| Criterio (Taller 1, 100 pts) | Puntos | Notebook de entrega | Código, evidencia y documentación |
+|---|---:|---|---|
+| Problema y calidad de datos | 10 | [`src/notebooks/02_entrega.ipynb`](src/notebooks/02_entrega.ipynb) §1, §2 y [`src/notebooks/01_eda.ipynb`](src/notebooks/01_eda.ipynb) | [`data/README.md`](data/README.md), [`mlflow/evidence/data_quality.json`](mlflow/evidence/data_quality.json), [`mlflow/evidence/geocoding.json`](mlflow/evidence/geocoding.json), [`data/bronze/SHA256SUMS`](data/bronze/SHA256SUMS), `src/taller1/data/quality.py`, README §Datos y §Decisiones y justificación |
+| Preparación y prevención de fuga | 15 | [`src/notebooks/02_entrega.ipynb`](src/notebooks/02_entrega.ipynb) §2 y [`src/notebooks/01_eda.ipynb`](src/notebooks/01_eda.ipynb) §7–§8 | `src/taller1/data/gold.py`, `src/taller1/models/cv.py`, `tests/test_gold.py`, `tests/test_cv.py`, `tests/test_no_test_leak.py`, README §Problema, métrica y prevención de fuga y §Decisiones y justificación |
+| Pipeline reproducible | 20 | [`src/notebooks/02_entrega.ipynb`](src/notebooks/02_entrega.ipynb) §3 | `src/taller1/models/pipelines.py`, `src/taller1/models/baselines.py`, `src/taller1/train/sweep.py`, `src/taller1/train/optimize.py`, `requirements.txt`, README §Pipeline y modelos y §Decisiones y justificación |
+| Tracking MLflow completo | 25 | [`src/notebooks/02_entrega.ipynb`](src/notebooks/02_entrega.ipynb) §4 | [`mlflow/tracking/`](mlflow/tracking/), `src/taller1/tracking/__init__.py`, `src/taller1/tracking/audit.py`, `src/taller1/train/common.py`, `scripts/verify_tracking.py`, `tests/test_audit.py`, capturas en `mlflow/evidence/figures/mlflow_ui_*.png`, README §Ver el tracking y §Decisiones y justificación |
+| Comparación y selección | 15 | [`src/notebooks/02_entrega.ipynb`](src/notebooks/02_entrega.ipynb) §5 | `src/taller1/train/select.py`, `src/taller1/train/final.py`, [`mlflow/evidence/comparison.csv`](mlflow/evidence/comparison.csv), [`mlflow/evidence/selection.json`](mlflow/evidence/selection.json), [`mlflow/evidence/test_once.json`](mlflow/evidence/test_once.json), [`mlflow/evidence/figures/cv_comparison.png`](mlflow/evidence/figures/cv_comparison.png), `tests/test_select.py`, README §Criterio de selección y §Decisiones y justificación |
+| Recuperación e inferencia | 10 | [`src/notebooks/02_entrega.ipynb`](src/notebooks/02_entrega.ipynb) §6 | `src/taller1/serve/contract.py`, `src/taller1/serve/infer.py`, `src/taller1/serve/export.py`, [`mlflow/evidence/inference_example.json`](mlflow/evidence/inference_example.json), [`mlflow/export/`](mlflow/export/) (`model.joblib`, `mlflow_model/`, `schema.json`, `metadata.json`, `input_example.json`, `panel_features.py`), `tests/test_contract.py`, README §Decisiones y justificación |
+| Documentación y repositorio | 5 | [`src/notebooks/02_entrega.ipynb`](src/notebooks/02_entrega.ipynb) §7 | [`README.md`](README.md), [`data/README.md`](data/README.md), [`pyproject.toml`](pyproject.toml), [`requirements.txt`](requirements.txt), [`requirements-dev.txt`](requirements-dev.txt), `tests/` (23 pruebas en 12 módulos) |
+
+## Datos (medallion)
+
+Los datos se estructuran en tres capas deterministas con fecha de corte `2026-12-05`. El detalle completo de columnas, licencias, calidad y comandos de reconstrucción se encuentra en [`data/README.md`](data/README.md).
+
+- **`data/bronze/` (fuentes congeladas):**
+  - SGR `EVENT_ADV_HOST`: 6 páginas en formato *JavaScript Object Notation* (JSON) con `11810` eventos (`2025-01-01` a `2026-09-01`) y 2 archivos de metadatos (`mlflow/evidence/data_quality.json`), restringido a 16 campos no personales. Licencia no declarada; uso conforme a la Ley Orgánica de Transparencia y Acceso a la Información Pública (LOTAIP 2023, arts. 4 y 7) según interpretación del autor.
+  - MIT Eventos Adversos de la Red Vial Estatal: archivo de valores separados por comas (CSV) saneado (`487` filas totales; `mlflow/evidence/geocoding.json`) sin datos personales ni campos posteriores al evento (`FORBIDDEN_COLUMNS` en `src/taller1/config.py`). El JSON crudo contiene datos personales y no se versiona. Licencia no declarada (`licenseInfo` vacío; LOTAIP 2023).
+  - Open-Meteo Historical API (reanálisis ERA5, Copernicus C3S): 45 lotes JSON de precipitación diaria en el centroide de cada cantón (`CC BY 4.0`).
+  - geoBoundaries Ecuador divisiones administrativas de segundo nivel (ADM2; fuente Instituto Nacional de Estadística y Censos [INEC] / Oficina de Coordinación de Asuntos Humanitarios para América Latina y el Caribe [OCHA ROLAC]): `224` cantones (`CC BY 3.0 IGO`). La geometría simplificada está versionada; la geometría completa (~49 MB, excluida en `.gitignore`) se descarga y verifica por función criptográfica de resumen *Secure Hash Algorithm 256-bit* (SHA-256) mediante `python -m taller1.data.bronze fetch-geometry`.
+  - Integridad verificable: `data/bronze/SHA256SUMS` valida los 56 archivos versionados (`tests/test_bronze.py`).
+- **`data/silver/` (tablas normalizadas y geocodificadas):** 4 archivos CSV (`sgr_eventos_viales_20261205.csv` con `11810` filas, `mit_canton_20261205.csv` con `328` filas en la ventana `2025-01-01`..`2026-08-31` y `315` asignadas a cantón, `cantones_ecu_20261205.csv` con `224` filas y `lluvia_semanal_canton_20261205.csv` con `20384` filas; `mlflow/evidence/data_quality.json` y `mlflow/evidence/geocoding.json`). Su reconstrucción desde `bronze` reproduce byte a byte los resúmenes SHA-256 fijados en `EXPECTED_SILVER_SHA256` (`src/taller1/config.py`, `tests/test_data_layers.py`).
+- **`data/gold/` (panel analítico):** `panel_canton_semana_20261205.csv` (`19360` filas, `220` cantones, `0` duplicados cantón-semana, SHA-256 `fc17a7b5e10bb65d5f75e2bd3fd1cd7be9636489b11c5e38dbab9b927224a5a4`; `mlflow/evidence/data_quality.json`). La lectura en `src/taller1/data/gold.py` (`load_gold`) usa `float_precision="round_trip"` para preservar bit a bit los valores flotantes del panel en memoria y garantizar la reproducibilidad exacta de `HistGradientBoostingClassifier`.
+
+## Problema, métrica y prevención de fuga
+
+**Formulación del problema.** Clasificación binaria supervisada sobre un panel cantón × semana ISO (`src/taller1/data/gold.py`). El objetivo `y_afectacion` toma el valor `1` si en la semana ISO *t* se registra al menos un evento SGR con `categoriadelavia` no nula o al menos un evento MIT en el cantón, y `0` cuando no existe registro en esas fuentes (`mlflow/evidence/data_quality.json`). La salida del modelo es una probabilidad en `[0, 1]` que permite ordenar los `220` cantones para la semana siguiente *t*.
+
+**Particiones temporales.** Cada semana ISO se asigna a un único mes según su jueves (`partition_of` en `src/taller1/data/gold.py`), evitando solapes entre particiones (`mlflow/evidence/data_quality.json`):
+
+| Partición | Semanas | Rango de lunes ISO | Filas | Positivos | Prevalencia |
+|---|---:|---|---:|---:|---:|
+| `train` | 52 | `2024-12-30` a `2025-12-22` | 11440 | 1003 | 0.0877 |
+| `val` | 18 | `2025-12-29` a `2026-04-27` | 3960 | 524 | 0.1323 |
+| `test` | 17 | `2026-05-04` a `2026-08-24` | 3740 | 101 | 0.0270 |
+| `futuro` | 1 | `2026-08-31` | 220 | sin etiqueta | no aplica |
+
+**Métrica principal y secundarias.** Con prevalencias entre `0.0270` y `0.1323` (`mlflow/evidence/data_quality.json`), la exactitud global oculta el desempeño sobre la clase positiva y ROC-AUC es poco sensible a falsos positivos cuando la clase mayoritaria supera el 86 %. Por ello se adopta `average_precision` (AP) como métrica principal, complementada con ROC-AUC, puntaje de Brier, AP por región y `precision@10` semanal (fracción de los 10 cantones de mayor probabilidad cada semana que efectivamente presentan registro).
+
+**Prevención de fuga de información.**
+1. Todas las características temporales de `FEATURES_MAIN` (29 columnas: 16 rezagos/ventanas del historial, 4 de lluvia rezagada, 5 de calendario derivadas del jueves ISO y 4 geográficas estáticas) se construyen con `shift(1)` sobre series por cantón (`src/taller1/data/gold.py`). La prueba `tests/test_gold.py` perturba la semana *t* y comprueba que ninguna característica de *t* varía.
+2. Las variables contemporáneas `rain_t` y `rainmax_t` quedan excluidas de `FEATURES_MAIN`.
+3. El universo de `220` cantones se define exclusivamente con cantones que registraron al menos un evento en `train` (`tests/test_gold.py`).
+4. En la CV temporal de 4 folds de ventana creciente sobre `train+val` (`panel_cv_splits` en `src/taller1/models/cv.py`), cada fold restringe entrenamiento y validación a los cantones con al menos un evento observado hasta su propio corte temporal (`tests/test_cv.py`).
+5. Imputación y codificación residen dentro de `sklearn.pipeline.Pipeline`, ajustándose exclusivamente sobre los datos de entrenamiento en cada fold o ajuste.
+6. La partición `test` no se importa ni se referencia en `common.py`, `sweep.py`, `optimize.py` ni `select.py`; solo `src/taller1/train/final.py` accede a `test` una única vez (`tests/test_no_test_leak.py`).
+
+## Pipeline y modelos
+
+El módulo `src/taller1/models/pipelines.py` define un `sklearn.pipeline.Pipeline` compuesto por un `ColumnTransformer` (`prep`) y un clasificador (`clf`), usando únicamente clases estándar de `scikit-learn` para garantizar deserialización portable con `skops` y `joblib`:
+
+- **Variables numéricas (27 columnas en `FEATURES_MAIN`):** imputación por mediana mediante `SimpleImputer(strategy="median")` ajustado solo en entrenamiento. Los faltantes aparecen únicamente en las primeras 4 semanas de `train` por inicio de los rezagos (`1.92 %` a `7.69 %`; `0 %` en `val` y `test`, `mlflow/evidence/data_quality.json`). El escalado (`StandardScaler`) se incorpora únicamente cuando `family == "logreg"`, pues los modelos basados en árboles son invariantes a transformaciones monótonas.
+- **Variables categóricas (2 columnas: `region` y `provincia`):** `OneHotEncoder(handle_unknown="ignore", sparse_output=False)`.
+- **Líneas base (`src/taller1/models/baselines.py`):** persistencia (`y_lag1`, rellenando nulos iniciales con `0`) y climatología (tasa histórica por cantón × mes suavizada hacia la tasa del cantón y la tasa global, ajustada solo en entrenamiento).
+- **Dos familias comparadas en barrido y optimización (`src/taller1/train/sweep.py` y `src/taller1/train/optimize.py`):**
+  - *Random Forest* (`rf`): 3 configuraciones de barrido (`rf-n300-d8-leaf5`, `rf-n300-d10-balanced`, `rf-n200-d6-leaf10`) y 30 ensayos Optuna con *Tree-structured Parzen Estimator* (TPE, `TPESampler(seed=42)`, tope de `900 s`), optimizando CV-AP medio en `train+val` hasta producir `finalista-rf-trial013`.
+  - *HistGradientBoosting* (`hgb`): 3 configuraciones de barrido (`hgb-lr0.05-d3-i200`, `hgb-lr0.05-d3-i200-balanced`, `hgb-lr0.1-d5-i150-l2`) y 30 ensayos Optuna con el mismo presupuesto y muestreador (`TPESampler(seed=42)`, tope de `900 s`), produciendo `finalista-hgb-trial025` (`l2_regularization=3.3402`, `learning_rate=0.0366`, `max_depth=3`, `max_iter=125`, `min_samples_leaf=16`; `mlflow/evidence/selection.json`).
+- **Contrato de modelo e inferencia (`src/taller1/serve/contract.py`):** cada modelo se registra con `pyfunc_predict_fn="predict_proba"`, firma inferida (`signature`), ejemplo de entrada (`input_example`) y serialización `skops` con la lista exacta de tipos confiables guardada en el parámetro `skops_trusted_types`. Tanto `mlflow.pyfunc.load_model` como `mlflow.sklearn.load_model` devuelven probabilidades `[P(0), P(1)]` verificadas en paridad hasta tolerancia `1e-12` (`scripts/verify_tracking.py`, `src/taller1/serve/infer.py`, `tests/test_contract.py`).
+
+## Criterio de selección
+
+El criterio de selección quedó fijado en `src/taller1/config.py` y `src/taller1/train/select.py` antes de ejecutar los experimentos:
+
+1. **Métrica principal:** media de AP en CV temporal de 4 folds de ventana creciente sobre `train+val` (`cv_ap_mean`), con desviación estándar muestral entre folds (`cv_ap_std`).
+2. **Condición de validez:** un candidato es válido solo si su `cv_ap_mean` supera el de ambas líneas base (`0.2597` para climatología y `0.1705` para persistencia; `mlflow/evidence/comparison.csv` y `mlflow/evidence/selection.json`).
+3. **Mejor por familia:** dentro de cada familia (`rf`, `hgb`), se toma el run con mayor `cv_ap_mean` entre las etapas `sweep` y `finalist`: `finalista-rf-trial013` (`0.3546 ± 0.1088`) y `finalista-hgb-trial025` (`0.3498 ± 0.1087`; `mlflow/evidence/selection.json`).
+4. **Comparación entre familias y desempate:** gana la familia con mayor `cv_ap_mean` salvo empate cuando la diferencia absoluta es menor que `TIE_STD_K` (`1.0`) × `max(std_a, std_b)`. La diferencia entre RF y HGB es `0.0048`, menor que el umbral de empate `0.1088` (`"empate": true` en `mlflow/evidence/selection.json`). En caso de empate gana la familia de menor costo: primero menor tamaño serializado (`model_size_mb`: `0.9883 MB` de HGB frente a `15.0451 MB` de RF) y luego menor tiempo de ajuste (`fit_time_s`: `0.3957 s` frente a `1.9974 s`).
+5. **Evaluación final y registro:** el modelo seleccionado (`finalista-hgb-trial025`) se reajusta en `train+val`, se evalúa una vez en `test` con IC 95 % por *bootstrap* de semanas frente a ambas líneas base y se registra en el Model Registry como `afectacion-vial-canton-semana` v1 con alias `candidate` (`src/taller1/train/final.py`).
+
+## Decisiones y justificación
+
+### Datos
+
+| Decisión | Alternativa descartada | Justificación |
 |---|---|---|
-| `objectid` | int | identificador interno; no es feature |
-| `fecha_evento` | texto ISO (fecha local Ecuador) | feature (se derivan mes, día de semana, temporada lluviosa) y base de la partición |
-| `zonal`, `provincia`, `tipo_de_evento` | texto | features categóricas (`other` se unifica con `OTRO`; sin texto libre) |
-| `distancia_afectacion_m`, `lon`, `lat` | float | features numéricas |
-| `tramo` | texto | **no es feature** (alta cardinalidad); solo para analizar solapes entre particiones |
-| `restringida` | 0/1 | objetivo: `circulación != CIRCULACIÓN NORMAL` |
+| Organizar los datos en capas medallion (`bronze` congelado con `SHA256SUMS`, `silver` geocodificado y `gold` analítico) | Leer directamente las APIs externas en entrenamiento o mantener CSV planos sin linaje | Garantiza reproducibilidad exacta: los 56 archivos de `bronze` y las 4 tablas `silver` (`11810` filas SGR, `328` MIT, `224` cantones, `20384` lluvia) conservan hashes SHA-256 verificados (`mlflow/evidence/data_quality.json`, `data/bronze/SHA256SUMS`). |
+| Versionar solo 16 campos no personales de SGR y el CSV saneado de MIT, excluyendo el JSON crudo del MIT | Versionar las respuestas crudas completas de ArcGIS | Protege datos personales y evita fuga de campos posteriores al evento sin perder cobertura analítica: se conservan `11810` eventos SGR y `487` eventos MIT totales (`315` asignados en la ventana de estudio; `mlflow/evidence/geocoding.json`). |
+| Descargar y verificar por SHA-256 la geometría completa geoBoundaries ADM2 para `silver`, versionando solo la simplificada | Geocodificar con la geometría simplificada o versionar 49 MB en Git | Mantiene el repositorio liviano y preserva la geocodificación exacta de `224` cantones: `11669` emparejamientos SGR por nombre, `134` por nombre+punto, `5` por punto y `0` coordenadas MIT fuera de polígonos (`mlflow/evidence/geocoding.json`). |
+| Leer `data/gold/panel_canton_semana_20261205.csv` con `float_precision="round_trip"` en `src/taller1/data/gold.py` | Usar el analizador flotante por defecto de `pandas.read_csv` | Necesaria para reproducir exactamente los umbrales de discretización de `HistGradientBoostingClassifier` sobre las `19360` filas de `gold` (`mlflow/evidence/data_quality.json`) y replicar sin desviaciones los resultados de `finalista-hgb-trial025` (`val_ap` `0.4597`, `cv_ap_mean` `0.3498` en `mlflow/evidence/comparison.csv`; `test_average_precision` `0.2325` en `mlflow/evidence/test_once.json`). |
+| Restringir el panel a los cantones con al menos un evento SGR o MIT en `train` | Incluir los 224 cantones de la geometría o filtrar usando toda la serie | Excluye 4 cantones sin actividad observada en entrenamiento sin consultar `val` ni `test`, resultando en `220` cantones y `19360` filas con `0` duplicados cantón-semana (`mlflow/evidence/data_quality.json`). |
 
-Calidad (`reports/data_quality.json`, generado por `python -m src.data_quality`): faltantes `distancia_afectacion_m` 52, `lon`/`lat` 16, `tramo` 8. Sin ID real de siniestro, el criterio de duplicado es: *exacto* = todas las columnas salvo `objectid` (1 eliminado); *probable* = misma fecha, provincia, tipo y tramo (24 filas involucradas; solo se reporta, no se elimina, y al compartir fecha quedan en la misma partición). Objetivo: 88 positivos de 487 (18,1 %).
+### Partición y fuga
 
-**Eliminado por datos personales:** `nombre_de_la_persona_que_realiz`, `Creator`, `Editor`, `Creator_1`, `Editor_1`, `globalid` y los textos libres `observaciones`, `situaci_n_del_evento_other`, `recurso_humano_*`, `los_recursos_humanos_asignados`, `equipos_de_maquinaria_pesada_ut`, `la_maquinaria_pesada_empleada_d`, `en_caso_de_requerirse_indique_l`.
+| Decisión | Alternativa descartada | Justificación |
+|---|---|---|
+| Partición temporal estricta por el jueves de la semana ISO (`train`, `val`, `test`) | Partición aleatoria estratificada | Refleja el escenario temporal real y expone el cambio de régimen entre periodos: la prevalencia pasa de `0.0877` en `train` (`52` semanas) y `0.1323` en `val` (`18` semanas) a `0.0270` en `test` (`17` semanas; `mlflow/evidence/data_quality.json`). |
+| Desplazar todas las variables de historial y lluvia con `shift(1)` y excluir `rain_t` y `rainmax_t` de `FEATURES_MAIN` | Incluir precipitación contemporánea de la semana *t* (*nowcast*) | Asegura un pronóstico genuino con datos hasta *t*-1; la imputación cubre únicamente los nulos iniciales de `train` (`1.92 %` en rezago 1 hasta `7.69 %` en `y_lag4`, frente a `0 %` en `val` y `test`; `mlflow/evidence/data_quality.json`). |
+| CV temporal de 4 folds de ventana creciente sobre `train+val` con cantones elegibles al corte (`panel_cv_splits`) | Validar solo contra un corte fijo `val` o usar CV aleatoria | Evita sobreajustar a las `18` semanas de `val` (donde la prevalencia `0.1323` supera el promedio de `train` `0.0877`; `mlflow/evidence/data_quality.json`) y mide la dispersión entre periodos (`cv_ap_std` de `0.1087` en HGB y `0.1088` en RF; `mlflow/evidence/comparison.csv`). |
+| Aislar `test` exclusivamente en `src/taller1/train/final.py` con guardia contra repetición sin `--force` | Evaluar todos los candidatos del barrido en `test` | Evita selección sobre las `3740` filas y `101` positivos de `test` (`mlflow/evidence/test_once.json`) y permite verificar la ausencia de fuga en `tests/test_no_test_leak.py`. |
 
-## 3. Partición y prevención de fuga
-Partición **temporal** por fecha del evento (el uso real es predecir eventos futuros; una partición aleatoria mezclaría pasado y futuro y sobrestimaría el desempeño):
+### Pipeline
 
-| partición | rango | filas | positivos | prevalencia |
-|---|---|---|---|---|
-| train | <= 2025-12-31 | 273 | 41 | 15,0 % |
-| val | 2026-01-01..2026-06-30 | 117 | 20 | 17,1 % |
-| test | >= 2026-07-01 | 97 | 27 | 27,8 % |
+| Decisión | Alternativa descartada | Justificación |
+|---|---|---|
+| Encapsular imputación por mediana y `OneHotEncoder(handle_unknown="ignore")` en `sklearn.pipeline.Pipeline` + `ColumnTransformer` sin escalado para árboles | Preprocesar antes de dividir o estandarizar variables numéricas para RF y HGB | Impide fuga de estadísticas entre folds, trata categorías no vistas y resuelve los faltantes de `train` (`1.92 %` a `7.69 %` en `mlflow/evidence/data_quality.json`) sin pasos innecesarios para modelos de árboles (`29` columnas de entrada en `mlflow/export/schema.json`). |
+| Comparar dos familias de árboles (`rf` y `hgb`) con el mismo presupuesto de Optuna (`30` ensayos por familia, semilla `42`) | Optimizar solo la mejor familia del barrido o añadir modelos lineales adicionales | Permite una comparación equitativa entre familias: en barrido el mejor RF fue `0.3503` y el mejor HGB `0.3398`; tras 30 ensayos cada uno, ambos convergieron a `0.3546` (RF) y `0.3498` (HGB; `mlflow/evidence/comparison.csv`). |
+| Usar únicamente clases estándar de `scikit-learn` en el pipeline exportado | Incluir transformadores propios de Python dentro del estimador | Simplifica la serialización en `skops` y `joblib` y evita dependencias de rutas de módulos al cargar `afectacion-vial-canton-semana@candidate`, conservando paridad exacta en la inferencia de ejemplo (`mlflow/export/metadata.json`, `mlflow/evidence/inference_example.json`). |
 
-Medidas contra fuga:
-- **Excluidas por fuga** (se conocen *después* o *como consecuencia* del estado de circulación): `situaci_n_del_evento` (acciones ejecutadas/por ejecutar), recursos humanos y maquinaria desplegados, `observaciones` (texto posterior al evento), `CreationDate*`/`EditDate*` (fechas de captura/edición del registro, no del evento).
-- Imputación (mediana), codificación one-hot (con `handle_unknown`, categorías con menos de 5 casos agrupadas), escalado y features de fecha están dentro de un `sklearn.Pipeline` + `ColumnTransformer` que se **ajusta solo con train**. `tests/test_pipeline.py` lo verifica.
-- Val sirve para elegir; **test se evalúa una sola vez** (`src/compare_select.py` se niega a repetirlo sin `--force`). `src/train.py` nunca carga test.
-- Solape de tramos: 0 filas de val y 1 de test comparten tramo con train.
+### Métrica y selección
 
-## 4. Modelado y MLflow
-- Experimento `taller1-mit-eventos-adversos`; 7 runs de validación (3 LogisticRegression, 3 RandomForest, 1 HistGradientBoosting), semilla global 42.
-- **Métrica principal: `average_precision` (área bajo la curva precisión-recall) en validación**, porque el objetivo está desbalanceado (15-28 % de positivos) y ROC-AUC y accuracy lo ocultan. Se registran además roc_auc, f1, recall, precision, brier (f1/recall/precision con umbral 0,5) y la prevalencia (AP de un clasificador al azar).
-- Cada run registra: parámetros (hiperparámetros `clf__*`, `seed`, `data_sha256`, tamaños y positivos por partición, versiones), métricas de val, `fit_time_s` y `predict_time_s`, tags (dataset, autor, curso, split, `stage`, familia), artefactos (matriz de confusión, curva PR, `classification_report` JSON) y el modelo (`mlflow.sklearn.log_model`, **serialización skops** como en el laboratorio del docente, con `signature` e `input_example`). skops exige declarar como confiables los tipos propios (`src.features.*`, `numpy.dtype`); se calculan con `skops.io.get_untrusted_types` y se guardan en el parámetro `skops_trusted_types`.
-- Los runs actuales en el MLflow de Pandora están en `reports/runs_comparison.csv|md` (mismo contenido en `exports/experiment_comparison.csv`).
+| Decisión | Alternativa descartada | Justificación |
+|---|---|---|
+| Adoptar AP (`average_precision`) como métrica principal y `precision@10` semanal como métrica operativa secundaria | Seleccionar por exactitud o por ROC-AUC | La prevalencia positiva es baja (`0.0877` en `train`, `0.1323` en `val`, `0.0270` en `test`; `mlflow/evidence/data_quality.json`). En `test`, climatología logra ROC-AUC `0.8387` frente a `0.8623` del modelo, mientras que AP (`0.2325` frente a `0.1390`) y `precision@10` (`0.2000` frente a `0.1294`) distinguen con claridad la calidad del ordenamiento (`mlflow/evidence/test_once.json`). |
+| Exigir superar en CV-AP a ambas líneas base (persistencia y climatología) antes de admitir un candidato | Comparar modelos solo entre sí | Garantiza ganancia real sobre reglas simples: la mejor línea base (climatología) alcanza CV-AP `0.2597` (`mlflow/evidence/selection.json`), superada por los finalistas RF (`0.3546`) y HGB (`0.3498`; `mlflow/evidence/comparison.csv`). |
+| Desempatar por costo (`model_size_mb` y luego `fit_time_s`) cuando la diferencia de CV-AP es menor que `1.0` × `max(std)` | Elegir siempre la mayor media puntual de CV-AP sin considerar varianza ni costo | En `mlflow/evidence/selection.json` se verifica `"empate": true`: la diferencia entre `finalista-rf-trial013` (`0.3546`) y `finalista-hgb-trial025` (`0.3498`) es `0.0048`, inferior al umbral `0.1088`. Gana HGB por menor tamaño (`0.9883 MB` frente a `15.0451 MB`) y menor tiempo de ajuste (`0.3957 s` frente a `1.9974 s`). |
+| Automatizar la comparación por API con `mlflow.search_runs` (`src/taller1/train/select.py`) | Registrar métricas en tablas editadas manualmente | Produce de forma reproducible `mlflow/evidence/comparison.csv`, `mlflow/evidence/selection.json` y `mlflow/evidence/figures/cv_comparison.png` directamente desde los 10 runs comparados en MLflow. |
 
-### Acceso a MLflow
-- UI y API: servicio `mlflow` del stack `~/Projects/usfq-mlops` en Pandora (puerto 15000 solo en `127.0.0.1`). Desde el laptop: `ssh -NT -L 127.0.0.1:15000:127.0.0.1:15000 pandora-vpn` y abrir http://127.0.0.1:15000. Dentro del contenedor `lab`: `MLFLOW_TRACKING_URI=http://mlflow:5000`.
-- Capturas de la UI: `reports/figures/mlflow_ui_runs_list.png`, `mlflow_ui_compare_runs.png`, `mlflow_ui_registered_model.png` (`scripts/capture_ui.py`).
-- **Copia portátil del tracking:** con los experimentos en reposo, `scripts/export_tracking.sh` genera fuera del repo `taller1_tracking_YYYYMMDD_HHMMSS.tar.gz` y su SHA-256. Por defecto respalda la BD con `sqlite3 .backup` y todo el árbol de artefactos, incluidas las tres iteraciones. Un segundo argumento con IDs genera un paquete parcial que no sirve para la entrega completa. Restaura solo un archivo de origen confiable, en un directorio vacío:
-  ```bash
-  sha256sum -c taller1_tracking_YYYYMMDD_HHMMSS.tar.gz.sha256
-  tar -xzf taller1_tracking_YYYYMMDD_HHMMSS.tar.gz
-  mlflow server --host 127.0.0.1 --port 5000 --workers 1 \
-    --backend-store-uri "sqlite:///$PWD/tracking/mlflow.db" \
-    --serve-artifacts --artifacts-destination "$PWD/tracking/artifacts"
-  ```
-  Desde la raíz de este repositorio, ejecuta `python -m scripts.verify_tracking --tracking-uri http://127.0.0.1:5000 --panel-export exports/panel`. Comprueba los tres experimentos, la resolución de aliases y la paridad de las probabilidades del panel exportado y restaurado.
+### Tracking y recuperación
 
-## 5. Comparación, selección y evaluación en test (`src/compare_select.py`)
-Se compara por API con `mlflow.search_runs` (no a mano). **Criterio explícito:** (1) máximo `val_average_precision`; (2) se consideran empatados los runs a menos de 0,01 de ese máximo (con 20 positivos en val, menos que eso es ruido); (3) dentro de esa banda, el de menor complejidad (logreg < hgb < rf) y luego el de menor `fit_time_s` (costo). Resultado: **`rf-n200-d5-balanced`** (AP val 0,397; ROC-AUC 0,690; recall 0,65; fit 0,56 s), sin empates en la banda.
+| Decisión | Alternativa descartada | Justificación |
+|---|---|---|
+| Ejecutar un servidor MLflow dedicado con `--serve-artifacts` (URIs `mlflow-artifacts:/`) y versionar `mlflow/tracking/` en el repositorio | Depender del servidor remoto Pandora o guardar rutas absolutas de archivos locales | Permite auditar los runs, consultar el Model Registry y abrir la UI en local sin conexión a Pandora. El repositorio registra 10 runs comparados (`comparison.csv`), el run de prueba `41ce5e2301ed4410bac0cd374bcfa254` y el modelo `afectacion-vial-canton-semana` versión `1` con alias `candidate` (`mlflow/export/metadata.json`). |
+| Definir un contrato explícito de probabilidades `[P(0), P(1)]` (`pyfunc_predict_fn="predict_proba"`) y exportar `mlflow_model/`, `model.joblib`, `schema.json`, `metadata.json` e `input_example.json` | Exportar únicamente un archivo `pickle` sin esquema ni metadatos | Habilita integración directa con un servicio FastAPI posterior sin reentrenar y permite inferir la semana futura `2026-08-31` con paridad entre `mlflow.sklearn`, `mlflow.pyfunc` y `joblib` (ejemplo: Pastaza `0.2164`, Quijos `0.2056`, Cuenca `0.1258`, Quito `0.0950`; `mlflow/evidence/inference_example.json`, `mlflow/export/schema.json`). |
 
-Evaluación única en test (run `evaluacion-test-rf-n200-d5-balanced`): AP 0,249 (prevalencia de test 0,278, es decir **no mejora al azar**), ROC-AUC 0,432, f1 0,146, recall 0,111, precision 0,214, brier 0,238. Lectura honesta: con 273 filas de entrenamiento, 41 positivos y un cambio de prevalencia (15 % en train, 28 % en test), el modelo no generaliza; el ejercicio demuestra el proceso reproducible, no un modelo útil. No se reentrena con train+val ni se ajusta nada tras ver test.
+## Ver el tracking (sin Pandora)
 
-El candidato se registra como `mit-circulacion-restringida` versión 1 con alias `candidate`.
+El store de MLflow generado en Pandora está incluido en `mlflow/tracking/` con identificadores uniformes de recursos (URI) portables (`mlflow-artifacts:/`). Para inspeccionarlo en local (UI en `http://127.0.0.1:5055` y auditoría por API), ejecute los comandos siguientes desde la raíz del repositorio:
 
-## 6. Recuperación e inferencia (`src/infer.py`)
-Carga `models:/mit-circulacion-restringida@candidate` (sin reentrenar), predice 5 registros ficticios plausibles (incluye un tipo de evento no visto y coordenadas faltantes) y guarda `reports/inference_example.json`. Se comprueba también por la interfaz genérica `pyfunc`.
-
-## 7. Exportación para FastAPI (`src/export.py`, carpeta `exports/`)
-`model.joblib` (pipeline completo), `mlflow_model/` (modelo MLflow descargado del registro), `schema.json` (columnas, tipos, dominios vistos en train), `model_metadata.json` y `metadata.json` (run_id, versión, hash, métricas, fecha, versiones), `input_example.json`, `experiment_comparison.csv` y `features.py` (el pipeline lo necesita para deserializar: `DateFeatures`, `log1p_nonneg`). Cargar solo artefactos propios (joblib y skops con tipos confiables ejecutan/instancian código al deserializar).
-
-## 8. Reproducir
-**Pandora (lo ejecutado):**
-```bash
-scripts/sync_pandora.sh                 # rsync a ~/Projects/usfq-mlops/workspace/taller1 (sin .git ni nada privado)
-scripts/run_pandora.sh src.train        # 7 runs
-scripts/run_pandora.sh src.compare_select
-scripts/run_pandora.sh src.infer
-scripts/run_pandora.sh src.export
-scripts/run_pandora.sh pytest           # requiere pytest (pip install --user pytest en el contenedor)
-scripts/pull_results.sh                 # trae reports/ y exports/
-scripts/export_tracking.sh              # tar.gz de tracking fuera del repo
-```
-**Local (venv):**
 ```bash
 uv venv --python 3.12 .venv && uv pip install --python .venv/bin/python -r requirements-dev.txt
-export PYTHONPATH=. MLFLOW_TRACKING_URI=sqlite:///mlflow.db
-python -m src.train && python -m src.compare_select && python -m src.infer && python -m src.export && pytest -q
-```
-Regenerar el CSV requiere el JSON privado (no incluido): `python -m src.prepare_data --raw <ruta_privada>.json`; el hash resultante debe coincidir con el de la sección 2. Entorno: Python 3.12.16, `requirements.txt` fija las versiones del contenedor `lab`.
-
-## 9. Estructura
-```
-data/raw/        CSV saneado (+ hash arriba)       src/        código (prepare_data, data, features, pipeline, train, compare_select, infer, export, data_quality; iteración 2: cv, sweep_iter2, optimize, select_iter2; EDA: eda, eda_text)
-tests/           pytest (18 pruebas)               scripts/    sync, ejecución en Pandora, export y verificación de tracking, capturas UI
-reports/         comparación, selección, inferencia, calidad, figuras
-exports/         artefactos para FastAPI (semana 2)
+.venv/bin/mlflow server --host 127.0.0.1 --port 5055 --workers 1 \
+  --backend-store-uri "sqlite:///$PWD/mlflow/tracking/mlflow.db" \
+  --serve-artifacts --artifacts-destination "$PWD/mlflow/tracking/artifacts"
+PYTHONPATH=src .venv/bin/python scripts/verify_tracking.py --tracking-uri http://127.0.0.1:5055
 ```
 
-## 10. Iteración 2: alternativas y Optuna
-**Regla metodológica (no negociable).** El test ya se observó en la iteración 1. Por eso, en esta iteración toda búsqueda y selección usa **solo train+val (fechas <= 2026-06-30)**, nunca test. Con 20 positivos en val, optimizar contra un único val sobreajusta, así que se usa **validación cruzada temporal de ventana creciente** (`src/cv.py`: `TimeSeriesSplit(4)` sobre filas ordenadas por fecha, con fronteras corridas hasta un cambio de fecha para que train sea estrictamente anterior a cada fold; `tests/test_cv_iter2.py` lo verifica, incluido que el test nunca entra):
+(Recomendado: abrir una COPIA de `mlflow/tracking` para no modificar la versión entregada. Ejecute `verify_tracking.py` en una segunda terminal mientras el servidor escucha en el puerto `5055`.)
 
-| fold | train (filas) | validación | filas | positivos |
-|---|---|---|---|---|
-| 1 | 78 | 2025-01-16..2025-07-03 | 91 | 15 |
-| 2 | 169 | 2025-07-04..2025-08-20 | 65 | 10 |
-| 3 | 234 | 2025-08-21..2026-03-03 | 79 | 5 |
-| 4 | 313 | 2026-03-04..2026-06-09 | 77 | 17 |
+`scripts/verify_tracking.py` comprueba sin reentrenar que existen al menos 6 runs de modelo completos (nombre, hiperparámetros, semilla, hash de datos, métricas, tiempos, tags, artefactos de evaluación, firma y ejemplo de entrada), que el alias `afectacion-vial-canton-semana@candidate` resuelve a la versión `1` registrada en `mlflow/export/metadata.json` y que las probabilidades del modelo en el registro coinciden con el artefacto exportado (`mlflow/export/mlflow_model`) dentro de una tolerancia de `1e-12`. Con el servidor activo también se puede ejecutar o inspeccionar `src/notebooks/02_entrega.ipynb` definiendo `MLFLOW_TRACKING_URI=http://127.0.0.1:5055`.
 
-Objetivo: media de `average_precision` por fold (desviación estándar muestral entre folds). El baseline v1 (`rf-n200-d5-balanced`) se evalúa con exactamente la misma CV.
+## Reproducir desde cero
 
-**Criterio fijado antes de buscar** (`src/config.py`): gana el mayor CV-AP medio entre todo lo evaluado; solo es mejora real si `CV-AP(cand) - CV-AP(base) >= 1 x max(std_base, std_cand)`. Si no, se declara «sin mejora significativa», se conserva el más simple (v1) y el alias `candidate` no se mueve. Al final el candidato se reentrena en train+val y se evalúa **una vez** en test, etiquetado como «test ya observado en iteración 1: estimación optimista/no ciega»; no se ajusta nada después.
+Las versiones exactas de bibliotecas fijadas para reproducir el entorno (`Python 3.12.16`, `mlflow 3.18.0`, `scikit-learn 1.7.2`, `pandas 2.3.3`, `numpy 2.4.4`, `scipy 1.18.1`, `matplotlib 3.10.8`, `joblib 1.6.0`, `skops 0.16.0`, `optuna 5.1.0`; `requirements.txt` y `mlflow/export/metadata.json`) deben estar instaladas en el entorno virtual activo antes de ejecutar los comandos. Para ejecutar las pruebas (`pytest`) se instala además `requirements-dev.txt`.
 
-**Qué se hizo** (experimento MLflow `taller1-optuna`, tag `iteration=2`):
-1. Barrido de 11 configuraciones (baseline incluido, `src/sweep_iter2.py`): LogisticRegression (L1/L2/elasticnet, con y sin `class_weight`), RandomForest, ExtraTrees, HistGradientBoosting, SVC (con probabilidad), kNN y RandomForest calibrado (`CalibratedClassifierCV`).
-2. Ablación de features (todas dentro del pipeline, sin fuga; `src/features.py`, `src/pipeline.py`): macro-categoría del tipo de evento, región (Costa/Sierra/Amazonía desde provincia), interacción macro x temporada lluviosa, bins de distancia, clúster espacial KMeans ajustado en cada fold, `TargetEncoder` (cross-fitting de sklearn). Se probó cada una por separado sobre RF, SVC y HGB.
-3. Estudio Optuna (`src/optimize.py`): `TPESampler(seed=42)`, 150 trials, espacio condicional sobre las 3 mejores familias del barrido (SVC, HGB, LogReg) + flags de features, sin pruner (cada trial dura segundos y los folds no son comparables entre sí). Storage SQLite en `/work/taller1/optuna/` del contenedor (fuera del repo; reanudable). Cada trial es un run hijo; el run padre incluye historial de optimización, importancia de hiperparámetros y mejor spec.
-4. `src/select_iter2.py`: aplica el criterio, reentrena en train+val, evalúa en test una vez y registra v2 (`optuna-candidate`).
+### Local
 
-**Resultados** (CV-AP media ± std entre 4 folds; detalle en `reports/iter2_comparison.md|csv`, `reports/figures/`):
+```bash
+export PYTHONPATH=src
+python -m taller1.data.bronze verify && python -m taller1.data.bronze fetch-geometry
+python -m taller1.data.silver && python -m taller1.data.gold && python -m taller1.data.quality
+mkdir -p mlflow/local/artifacts
+mlflow server --host 127.0.0.1 --port 5001 --workers 1 --backend-store-uri "sqlite:///$PWD/mlflow/local/mlflow.db" \
+  --serve-artifacts --artifacts-destination "$PWD/mlflow/local/artifacts" &
+until curl -sf http://127.0.0.1:5001/health >/dev/null; do sleep 1; done   # espera a que el servidor responda
+export MLFLOW_TRACKING_URI=http://127.0.0.1:5001
+python -m taller1.train.sweep && python -m taller1.train.optimize && python -m taller1.train.select
+python -m taller1.train.final && python -m taller1.serve.infer && python -m taller1.serve.export
+pytest -q
+```
 
-| modelo | CV-AP | CV ROC-AUC | CV brier |
-|---|---|---|---|
-| baseline v1 `rf-n200-d5-balanced` | 0,303 ± 0,107 | 0,669 | 0,165 |
-| barrido: SVC rbf C=1 balanced | 0,422 ± 0,157 | 0,702 | 0,124 |
-| barrido: HGB (lr 0,05, depth 3) | 0,351 ± 0,059 | 0,687 | 0,171 |
-| barrido: LogReg L2 C=1 balanced | 0,347 ± 0,143 | 0,637 | 0,201 |
-| RF + clúster espacial | 0,396 ± 0,111 | 0,724 | 0,162 |
-| Optuna mejor SVC (trial 36) | 0,521 ± 0,115 | 0,794 | 0,113 |
-| Optuna mejor HGB (trial 145) | **0,535 ± 0,267** | 0,769 | 0,135 |
+### En Pandora (lo que se ejecutó)
 
-**Decisión del criterio:** el mejor CV-AP es el trial 145 (HGB con macro, interacción, bins, clúster y target encoding): ganancia 0,232 frente al baseline, umbral 1 x max(0,107; 0,267) = 0,267, mejora en 3 de 4 folds. **No cumple el umbral: «sin mejora significativa»**; `candidate` se queda en v1 y el modelo queda como v2 con alias `optuna-candidate` (v1 con alias `iter1`).
+El store versionado en `mlflow/tracking/`, la evidencia de `mlflow/evidence/`, los artefactos de `mlflow/export/` y los notebooks ejecutados se generaron en el contenedor `lab` del servidor Pandora (con las versiones fijadas en `requirements.txt`), usando un servidor MLflow dedicado en `127.0.0.1:5001` con `--serve-artifacts` (independiente del servicio MLflow principal del puerto `5000`), y luego se copiaron al repositorio mediante `scripts/pull_results.sh`:
 
-**Test (ya observado en la iteración 1; estimación optimista/no ciega, una sola evaluación del v2):** AP 0,241 (prevalencia 0,278), ROC-AUC 0,404, brier 0,274. Igual que v1 (AP 0,249; ROC-AUC 0,432), no supera al azar.
+```bash
+scripts/sync_pandora.sh
+scripts/run_pandora.sh taller1.data.bronze verify
+scripts/run_pandora.sh taller1.data.bronze fetch-geometry   # no descarga si sync_pandora.sh ya copió la geometría
+scripts/run_pandora.sh taller1.data.silver
+scripts/run_pandora.sh taller1.data.gold
+scripts/run_pandora.sh taller1.data.quality
+scripts/run_pandora.sh pytest
+scripts/pandora_mlflow.sh start
+scripts/run_pandora.sh taller1.train.sweep
+scripts/run_pandora.sh taller1.train.optimize
+scripts/run_pandora.sh taller1.train.select
+scripts/run_pandora.sh taller1.train.final
+scripts/run_pandora.sh taller1.serve.infer
+scripts/run_pandora.sh taller1.serve.export
+python3 scripts/build_notebooks.py && scripts/sync_pandora.sh
+scripts/run_pandora.sh nb src/notebooks/01_eda.ipynb src/notebooks/02_entrega.ipynb
+scripts/pandora_mlflow.sh stop
+scripts/pull_results.sh
+```
 
-**Lectura honesta.** (a) El CV-AP de Optuna (0,53) es optimista: es el máximo de 150 trials sobre 4 folds con 5 a 17 positivos cada uno (el fold 3 tiene solo 5), es decir, hay sesgo de selección sobre la propia CV. (b) El test no confirma ninguna mejora; el desfase CV-test (0,53 frente a 0,24) es lo esperable cuando se sobreajusta la búsqueda y además cambia la prevalencia (15 % en train, 28 % en test). (c) Observación posterior, no usada para decidir: el mejor SVC (trial 36, 0,521 ± 0,115) está dentro del ruido del HGB (0,535) y sí superaría el umbral con su propia std; el criterio fijado de antemano elige por media máxima, y no se cambió. (d) Las features (clúster espacial, target encoding) mejoraron la CV en ablaciones sueltas, pero con estos tamaños no se pueden separar de variación aleatoria.
+## Estructura del repo
 
-**Reproducir la iteración 2** (Pandora): `pip install --user optuna==5.1.0` en el contenedor `lab` (única modificación, igual que pytest; no persiste en la imagen), luego `scripts/run_pandora.sh src.sweep_iter2`, `scripts/run_pandora.sh src.optimize --families svc,hgb,logreg --n-trials 150`, `scripts/run_pandora.sh src.select_iter2`, `scripts/run_pandora.sh src.infer --alias optuna-candidate`, `scripts/run_pandora.sh src.export --alias optuna-candidate` (escribe en `exports/iter2/`; `exports/` de v1 no cambia porque `candidate` no cambió) y `scripts/run_pandora.sh pytest` (9 pruebas). `src/infer.py` y `src/export.py` aceptan `--alias` (`candidate` por defecto, `optuna-candidate`, `iter1`).
+```text
+usfq-mlops-taller1/
+├── README.md                     # resumen, resultados, mapa a la rúbrica, decisiones y reproducción
+├── pyproject.toml                # definición del paquete taller1 (src layout) y configuración de pytest
+├── requirements.txt              # dependencias fijadas (versiones del contenedor lab)
+├── requirements-dev.txt          # dependencias de desarrollo y pruebas
+├── data/
+│   ├── README.md                 # documentación medallion, fuentes, licencias y hashes SHA-256
+│   ├── bronze/                   # fuentes congeladas (2026-12-05) y manifiesto SHA256SUMS (56 archivos)
+│   ├── silver/                   # 4 CSV normalizados y geocodificados (hashes verificados)
+│   └── gold/                     # panel_canton_semana_20261205.csv (19360 filas x 47 columnas)
+├── src/
+│   ├── taller1/
+│   │   ├── config.py             # constantes, fuentes, hashes esperados y reglas de selección
+│   │   ├── utils.py              # SHA-256, tablas markdown y semilla global
+│   │   ├── data/                 # geo.py, bronze.py, silver.py, gold.py, quality.py
+│   │   ├── models/               # pipelines.py, baselines.py, metrics.py, cv.py
+│   │   ├── tracking/             # utilidades MLflow y audit.py
+│   │   ├── train/                # common.py, sweep.py, optimize.py, select.py, final.py
+│   │   └── serve/                # contract.py, infer.py, export.py
+│   └── notebooks/
+│       ├── 01_eda.py, 01_eda.ipynb          # análisis exploratorio de datos (EDA) del panel
+│       ├── 02_entrega.py, 02_entrega.ipynb  # notebook de entrega estructurado según la rúbrica
+│       └── figures/                         # figuras generadas por el EDA
+├── mlflow/
+│   ├── tracking/                 # base SQLite mlflow.db y artifacts/ portables (mlflow-artifacts:/)
+│   ├── evidence/                 # data_quality.json, geocoding.json, comparison.{csv,md}, selection.json,
+│   │                             # test_once.json, inference_example.json y figures/*.png
+│   └── export/                   # model.joblib, mlflow_model/, schema.json, metadata.json,
+│                                 # input_example.json, panel_features.py
+├── scripts/                      # build_notebooks.py, sync_pandora.sh, pandora_mlflow.sh, run_pandora.sh,
+│                                 # stop_mlflow_5001.py, pull_results.sh, verify_tracking.py, capture_ui.py
+└── tests/                        # 23 pruebas unitarias e integración (integridad, fuga, CV, selección, contrato)
+```
 
-## 11. Análisis exploratorio
+## Limitaciones y uso responsable
 
-Notebook ejecutado en Pandora (Python 3.12, `jupyter nbconvert --execute --to notebook --inplace`): [`notebooks/01_EDA.ipynb`](notebooks/01_EDA.ipynb), con figuras en `reports/figures/eda_*.png`. Usa solo el CSV saneado y `src.data`; el notebook lo genera `python -m src.eda` (texto interpretativo en `src/eda_text.py`). Las asociaciones con el objetivo se calculan solo con train y val sirve solo para ver estabilidad; no se tomó ninguna decisión con test.
+- **Alcance académico:** este proyecto es un ejercicio de MLOps orientado a reproducibilidad, trazabilidad, registro y exportación de modelos; no constituye una herramienta operativa de alerta temprana ni debe emplearse para decisiones reales de gestión vial (`mlflow/export/metadata.json`).
+- **Evaluación en prueba no ciega:** El periodo de prueba (2026-05..2026-08) ya se evaluó una vez en la iteración 3 (tag `v-iteraciones-completas`): esta evaluación no es ciega. No se ajustó nada después de verla (`mlflow/evidence/test_once.json`).
+- **Significado del objetivo y subregistro:** la etiqueta `0` indica ausencia de registro en las fuentes SGR y MIT, no ausencia de afectación física en las vías (`mlflow/evidence/data_quality.json`).
+- **Cargas tardías y cambio de régimen:** los snapshots congelados reflejan el estado acumulado al `2026-12-05` y no reconstruyen qué eventos ya estaban publicados en cada fecha histórica. La prevalencia del periodo de prueba (`0.0270`) desciende respecto a entrenamiento (`0.0877`) y validación (`0.1323`; `mlflow/evidence/data_quality.json`), lo que impide interpretar estas métricas como rendimiento en operación en vivo.
+- **Incertidumbre y brecha regional:** los IC 95 % en prueba del modelo (`[0.1517, 0.3227]`) y de climatología (`[0.0942, 0.2016]`) se solapan parcialmente (`mlflow/evidence/test_once.json`). Por región, el desempeño en prueba se concentra en Amazonía (`0.2771`) y Sierra (`0.2666`), mientras que en Costa es `0.0417` y en Insular no existen positivos en prueba (`NaN`; `mlflow/evidence/test_once.json`).
+- **Licencias, privacidad y seguridad:** las fuentes SGR y MIT no declaran una licencia abierta explícita; únicamente se versionan campos no personales y se excluye el JSON crudo del MIT. Los artefactos serializados (`model.joblib` y `mlflow_model/model.skops`) deben cargarse únicamente desde copias confiables de este repositorio.
 
-Hallazgos (cifras del notebook):
-1. **Pocos positivos y prevalencia que sube:** 88 de 487 (18,1 %); train 15,0 %, val 17,1 %, test 27,8 % (test frente a train+val: chi-cuadrado p=0,008). Con esto el mal desempeño en test no es un bug: el test es otro régimen.
-2. **2025-07 parece una carga masiva:** 104 filas (21 %) en 20 días, 60 en 4 días, sobre todo Zamora Chinchipe, Morona Santiago y Pastaza (75 tramos distintos, no son duplicados), con prevalencia 7,7 % frente a 20,9 % en el resto. Además hay 33 filas anteriores a 2020.
-3. **Cambia la composición:** socavación pasa de 19,4 % de las filas en train a 2,1 % en test; derrumbe de 15,4 % a 39,2 %; en test aparecen 3 provincias no vistas en train (11 filas).
-4. **Señal débil, pero la geografía y la distancia son estables:** Cramér's V en train: provincia 0,36, tipo 0,28, zonal 0,27 (en val bajan a 0,16, 0,22 y 0,14); la tasa por provincia y zonal correlaciona 0,87 a 0,88 entre train y val, la del tipo de evento solo 0,21. Mes y temporada lluviosa (V=0,34 y 0,21 en train) no se sostienen en val (0,15 y 0,00).
-5. **Calidad:** faltan `distancia_afectacion_m` (10,7 %) y coordenadas (3,3 %); hay un centinela `lat` = -89,99998 (1 fila, no corregido).
+## Historial (iteraciones previas en el tag `v-iteraciones-completas`)
+
+El repositorio evolucionó en tres iteraciones antes de la reorganización final en capas medallion y paquete `src/taller1/`. El estado completo de esas tres iteraciones permanece preservado en el tag de Git `v-iteraciones-completas` (inspeccionable con `git show v-iteraciones-completas:README.md` o `git checkout v-iteraciones-completas`):
+
+- **Iteración 1 y 2:** clasificación binaria a nivel de evento individual sobre el conjunto saneado del MIT (predicción de circulación restringida frente a circulación normal), incorporando en la iteración 2 un barrido ampliado de algoritmos, ablaciones de características y búsqueda Optuna con CV temporal.
+- **Iteración 3 (origen de la entrega actual):** reformulación al panel cantón × semana con fuentes SGR, MIT y Open-Meteo ERA5. Las variantes exploratorias *nowcast* (que incluían lluvia contemporánea de la semana *t*) y sin lluvia se conservan únicamente como referencia histórica en `v-iteraciones-completas`; la rama de entrega mantiene exclusivamente el esquema de pronóstico sin fuga (`FEATURES_MAIN`).
